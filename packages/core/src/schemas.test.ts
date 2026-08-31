@@ -68,7 +68,7 @@ describe('ScorecardSchema', () => {
   };
 
   it('rejects a scorecard without analyzerVersion', () => {
-    const bad = { ...validScorecard };
+    const bad: any = { ...validScorecard };
     delete bad.analyzerVersion;
     expect(ScorecardSchema.safeParse(bad).success).toBe(false);
   });

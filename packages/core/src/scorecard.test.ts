@@ -71,4 +71,9 @@ describe('evaluateScorecard', () => {
       'fingerprint length',
     );
   });
+
+  it('throws when the TARGET fingerprint is the wrong length', () => {
+    const shortTarget = { ...target, grooveFingerprint: [1, 2, 3] };
+    expect(() => evaluateScorecard(shortTarget, like({}))).toThrow('target fingerprint length');
+  });
 });
