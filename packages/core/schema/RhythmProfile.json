@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "analyzerVersion": {
+      "type": "string",
+      "pattern": "^rhythm@\\d+\\.\\d+\\.\\d+$"
+    },
+    "tempoBpm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "tempoConfidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "meter": {
+      "type": "string",
+      "enum": [
+        "2/4",
+        "3/4",
+        "4/4",
+        "5/4",
+        "6/8",
+        "7/8",
+        "9/8",
+        "12/8",
+        "16-beat"
+      ]
+    },
+    "downbeatOffsetMs": {
+      "type": "number"
+    },
+    "swingRatio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "syncopationIndex": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "grooveFingerprint": {
+      "minItems": 192,
+      "maxItems": 192,
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "embedding": {
+      "minItems": 512,
+      "maxItems": 512,
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "label": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "labelConfidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "labelSource": {
+      "type": "string",
+      "enum": [
+        "classifier",
+        "zero_shot",
+        "user"
+      ]
+    }
+  },
+  "required": [
+    "analyzerVersion",
+    "tempoBpm",
+    "tempoConfidence",
+    "meter",
+    "downbeatOffsetMs",
+    "swingRatio",
+    "syncopationIndex",
+    "grooveFingerprint",
+    "embedding",
+    "label",
+    "labelConfidence",
+    "labelSource"
+  ],
+  "additionalProperties": false
+}
