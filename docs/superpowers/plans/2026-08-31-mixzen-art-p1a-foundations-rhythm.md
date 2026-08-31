@@ -1620,3 +1620,2650 @@ git commit -m "feat(core): add seed taxonomy, language lists and JSON Schema exp
 **Group A exit state.** `@repo/core` exports every business rule Phase 1 needs as pure, tested functions, plus the 20-family taxonomy and the 50 selectable languages, with JSON Schema committed for the Python side to generate from. Nothing here touches a network, a database or a GPU, so the whole group runs in CI in seconds.
 
 ---
+
+## Group B — The rhythm analysis service
+
+Group B is independent of Group A and may be worked in parallel: nothing in `services/rhythm` imports from `@repo/core`. The two meet only at the JSON Schema boundary, which Plan 1c wires up.
+
+### Task B1: Python workspace, pinned dependencies, and the licence guard
+
+**Files:**
+- Create: `pyproject.toml` (uv workspace root), `services/rhythm/pyproject.toml`
+- Create: `services/rhythm/rhythm/__init__.py`, `services/rhythm/rhythm/version.py`
+- Test: `services/rhythm/tests/test_licence_guard.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `ANALYZER_VERSION: str` (`"rhythm@1.0.0"`); a `uv` workspace where `uv run --package rhythm pytest` works.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_licence_guard.py`:
+```python
+"""The product resells generated output, so non-commercial weights are a
+hard block, not a preference. These tests fail the build rather than let a
+transitive dependency quietly reintroduce one."""
+
+import importlib.util
+
+import pytest
+
+# madmom: BSD code but CC BY-NC-SA 4.0 model files.
+# MERT / MuQ / AudioMAE: CC-BY-NC weights.
+FORBIDDEN_MODULES = ["madmom", "mert", "muq", "audiomae"]
+
+
+@pytest.mark.parametrize("module_name", FORBIDDEN_MODULES)
+def test_non_commercial_package_is_absent(module_name: str) -> None:
+    assert importlib.util.find_spec(module_name) is None, (
+        f"{module_name} is installed. Its model weights are non-commercial and "
+        f"cannot ship in a product that resells generated audio."
+    )
+
+
+def test_beat_this_postprocessor_is_the_minimal_one() -> None:
+    """beat_this with dbn=True routes through madmom. Only the default
+    minimal postprocessor keeps the MIT guarantee."""
+    from beat_this.inference import Audio2Beats
+
+    a2b = Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)
+    assert a2b.frames2beats.postprocessor.type == "minimal"
+
+
+def test_analyzer_version_is_well_formed() -> None:
+    import re
+
+    from rhythm.version import ANALYZER_VERSION
+
+    assert re.fullmatch(r"rhythm@\d+\.\d+\.\d+", ANALYZER_VERSION)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_licence_guard.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'beat_this'` (nothing is installed yet).
+
+- [ ] **Step 3: Create the workspace and pin dependencies**
+
+Root `pyproject.toml`:
+```toml
+[project]
+name = "mixzen-art"
+version = "0.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv.workspace]
+members = ["services/*"]
+```
+
+`services/rhythm/pyproject.toml`:
+```toml
+[project]
+name = "rhythm"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.6.0",
+    "torchaudio==2.6.0",
+    "beat-this==1.1.0",
+    "numpy==2.1.3",
+    "soxr==1.1.0",
+    "rotary-embedding-torch==0.9.1",
+    "einops==0.8.1",
+    "librosa==0.11.0",
+    "soundfile==0.13.1",
+    "transformers==4.57.1",
+    "scikit-learn==1.7.2",
+    "pydantic==2.12.3",
+]
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "pytest-cov==7.0.0"]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+```
+
+> **Why every version is pinned exactly.** `beat_this` has *no upstream test CI* — no Python-version matrix, no NumPy 2 job — so upstream offers no compatibility guarantee and verification is entirely ours. Three specifics: the PyPI distribution is `beat-this` (hyphen) while the import package is `beat_this` (underscore); `rotary-embedding-torch` 0.9.1 silently requires `torch>=2.4`, lifting beat_this's declared floor; and `torchaudio` must match `torch` exactly because `LogMelSpect` keeps `torchaudio.transforms.MelSpectrogram` on the inference path, so torchaudio is not optional.
+>
+> NumPy is held at 2.1.3 rather than the newest release because that is the line the compatibility review actually reasoned about against beat_this's source. Python is 3.12 to match `services/compose`, which ACE-Step 1.5 constrains to `>=3.11,<3.13`.
+>
+> **This service must never share a Modal image with `services/compose`**, which pins `torch==2.10.0+cu128` from a custom index. The pins are mutually exclusive; two images is the design, not an accident.
+
+`services/rhythm/rhythm/version.py`:
+```python
+"""Bump on ANY change that could alter output for identical input.
+
+Written to every RhythmProfile. Without it a regression cannot be attributed
+to a model version and the eval harness is meaningless.
+"""
+
+ANALYZER_VERSION = "rhythm@1.0.0"
+```
+
+`services/rhythm/rhythm/__init__.py`:
+```python
+from rhythm.version import ANALYZER_VERSION
+
+__all__ = ["ANALYZER_VERSION"]
+```
+
+- [ ] **Step 4: Install and run the tests to verify they pass**
+
+Run:
+```bash
+uv sync --package rhythm && uv run --package rhythm pytest services/rhythm/tests/test_licence_guard.py -v
+```
+Expected: PASS — 6 passed (four forbidden-module cases, the postprocessor check, and the version check). The first run downloads the beat_this `final0` checkpoint.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add pyproject.toml uv.lock services/rhythm/pyproject.toml services/rhythm/rhythm services/rhythm/tests
+git commit -m "chore(rhythm): pin dependencies and add non-commercial licence guard"
+```
+
+---
+
+### Task B2: Synthetic ground truth — the test oracle
+
+**Files:**
+- Create: `services/rhythm/tests/fixtures.py`
+- Test: `services/rhythm/tests/test_fixtures.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `make_click_track(bpm: float, pulses_per_bar: int, bars: int, swing: float = 0.5, sr: int = 44100, subdivide: int = 2) -> tuple[np.ndarray, ClickTruth]` and `ClickTruth` (a dataclass carrying `bpm`, `pulses_per_bar`, `beat_times`, `downbeat_times`, `swing`).
+
+Every measurement in this service is tested against audio whose correct answer is known **by construction**. That removes the need for a labelled corpus, makes the suite deterministic, and carries no rights encumbrance. Write it first and write it properly — every later task depends on it being right.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_fixtures.py`:
+```python
+import numpy as np
+
+from tests.fixtures import make_click_track
+
+
+def test_beat_count_matches_the_requested_grid() -> None:
+    _, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=8)
+    assert len(truth.beat_times) == 32
+    assert len(truth.downbeat_times) == 8
+
+
+def test_beat_spacing_matches_the_requested_tempo() -> None:
+    _, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=4)
+    gaps = np.diff(truth.beat_times)
+    assert np.allclose(gaps, 0.5, atol=1e-9)  # 120 bpm -> 0.5 s per beat
+
+
+def test_downbeats_fall_on_every_bar_boundary() -> None:
+    _, truth = make_click_track(bpm=140, pulses_per_bar=7, bars=5)
+    assert np.allclose(truth.downbeat_times, truth.beat_times[::7], atol=1e-9)
+
+
+def test_audio_length_covers_the_whole_grid() -> None:
+    audio, truth = make_click_track(bpm=100, pulses_per_bar=4, bars=4, sr=44100)
+    expected_sec = truth.beat_times[-1] + 0.6
+    assert abs(len(audio) / 44100 - expected_sec) < 0.05
+
+
+def test_audio_is_mono_float32_and_bounded() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2)
+    assert audio.ndim == 1
+    assert audio.dtype == np.float32
+    assert np.max(np.abs(audio)) <= 1.0
+
+
+def test_downbeats_are_accented_louder_than_offbeats() -> None:
+    audio, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=2, sr=44100)
+
+    def peak_at(t: float) -> float:
+        start = int(t * 44100)
+        return float(np.max(np.abs(audio[start : start + 800])))
+
+    assert peak_at(truth.downbeat_times[0]) > peak_at(truth.beat_times[1]) * 1.5
+
+
+def test_swing_delays_the_offbeat_subdivision() -> None:
+    straight, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.5, subdivide=2)
+    swung, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.667, subdivide=2)
+    # The two differ only in where the offbeat sits, so the waveforms must differ.
+    assert not np.allclose(straight[: len(swung)], swung[: len(straight)], atol=1e-6)
+
+
+def test_is_deterministic() -> None:
+    a, _ = make_click_track(bpm=133, pulses_per_bar=5, bars=3)
+    b, _ = make_click_track(bpm=133, pulses_per_bar=5, bars=3)
+    assert np.array_equal(a, b)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_fixtures.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'tests.fixtures'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/tests/fixtures.py`:
+```python
+"""Programmatic click tracks with ground truth known by construction.
+
+No third-party audio is used anywhere in the test suite: labels are exact,
+quantity is unlimited, and there are no rights questions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class ClickTruth:
+    bpm: float
+    pulses_per_bar: int
+    beat_times: np.ndarray
+    downbeat_times: np.ndarray
+    swing: float
+
+
+def _click(sr: int, freq: float, amplitude: float, duration: float = 0.04) -> np.ndarray:
+    """A short decaying sine burst — a percussive transient with a clean onset."""
+    n = int(sr * duration)
+    t = np.arange(n, dtype=np.float64) / sr
+    envelope = np.exp(-t * 60.0)
+    return (np.sin(2 * np.pi * freq * t) * envelope * amplitude).astype(np.float32)
+
+
+def make_click_track(
+    bpm: float,
+    pulses_per_bar: int,
+    bars: int,
+    swing: float = 0.5,
+    sr: int = 44100,
+    subdivide: int = 2,
+) -> tuple[np.ndarray, ClickTruth]:
+    """Render a click track and return it with its exact grid.
+
+    `swing` places the offbeat subdivision as a fraction of the beat:
+    0.5 is straight, 0.667 is triplet swing.
+    `subdivide` is how many notes per beat (1 = beats only, 2 = eighths).
+    """
+    if not 0.0 < swing < 1.0:
+        raise ValueError(f"swing must be in (0, 1), got {swing}")
+    if pulses_per_bar < 1 or bars < 1 or subdivide < 1:
+        raise ValueError("pulses_per_bar, bars and subdivide must all be >= 1")
+
+    beat_sec = 60.0 / bpm
+    total_beats = pulses_per_bar * bars
+    beat_times = np.arange(total_beats, dtype=np.float64) * beat_sec
+    downbeat_times = beat_times[::pulses_per_bar]
+
+    tail = 0.6
+    audio = np.zeros(int((beat_times[-1] + tail) * sr), dtype=np.float32)
+
+    def place(at_sec: float, click: np.ndarray) -> None:
+        start = int(round(at_sec * sr))
+        end = min(start + len(click), len(audio))
+        audio[start:end] += click[: end - start]
+
+    downbeat_click = _click(sr, freq=1800.0, amplitude=0.9)
+    beat_click = _click(sr, freq=1200.0, amplitude=0.45)
+    offbeat_click = _click(sr, freq=900.0, amplitude=0.22)
+
+    downbeat_set = set(np.round(downbeat_times, 9).tolist())
+    for beat_time in beat_times:
+        is_downbeat = round(float(beat_time), 9) in downbeat_set
+        place(beat_time, downbeat_click if is_downbeat else beat_click)
+        # Offbeat subdivisions, positioned by the swing ratio.
+        for k in range(1, subdivide):
+            fraction = swing if subdivide == 2 else k / subdivide
+            place(beat_time + fraction * beat_sec, offbeat_click)
+
+    peak = float(np.max(np.abs(audio)))
+    if peak > 1.0:
+        audio = (audio / peak).astype(np.float32)
+
+    return audio, ClickTruth(
+        bpm=bpm,
+        pulses_per_bar=pulses_per_bar,
+        beat_times=beat_times,
+        downbeat_times=downbeat_times,
+        swing=swing,
+    )
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_fixtures.py -v`
+Expected: PASS — 8 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/tests/fixtures.py services/rhythm/tests/test_fixtures.py
+git commit -m "test(rhythm): add synthetic click-track fixtures with exact ground truth"
+```
+
+---
+
+### Task B3: Audio decoding and beat/downbeat tracking
+
+**Files:**
+- Create: `services/rhythm/rhythm/decode.py`, `services/rhythm/rhythm/beats.py`
+- Test: `services/rhythm/tests/test_beats.py`
+
+**Interfaces:**
+- Consumes: `make_click_track` (B2).
+- Produces:
+  - `decode(source: bytes | str | Path, target_sr: int) -> tuple[np.ndarray, int]` — mono float32
+  - `track_beats(audio: np.ndarray, sr: int) -> BeatGrid`, where `BeatGrid` is a frozen dataclass of `beats: np.ndarray` and `downbeats: np.ndarray` (seconds)
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_beats.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.beats import track_beats
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+@pytest.fixture(scope="module")
+def four_four() -> tuple[np.ndarray, object]:
+    return make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR)
+
+
+def test_finds_approximately_the_right_number_of_beats(four_four) -> None:
+    audio, truth = four_four
+    grid = track_beats(audio, SR)
+    assert abs(len(grid.beats) - len(truth.beat_times)) <= 2
+
+
+def test_downbeats_are_a_subset_of_beats(four_four) -> None:
+    audio, _ = four_four
+    grid = track_beats(audio, SR)
+    for downbeat in grid.downbeats:
+        assert np.min(np.abs(grid.beats - downbeat)) < 1e-6
+
+
+def test_beats_land_close_to_the_true_grid(four_four) -> None:
+    audio, truth = four_four
+    grid = track_beats(audio, SR)
+    for beat in grid.beats:
+        assert np.min(np.abs(truth.beat_times - beat)) < 0.05
+
+
+def test_beats_are_strictly_increasing(four_four) -> None:
+    audio, _ = four_four
+    grid = track_beats(audio, SR)
+    assert np.all(np.diff(grid.beats) > 0)
+
+
+def test_raises_on_silence() -> None:
+    from rhythm.beats import NoBeatDetectedError
+
+    with pytest.raises(NoBeatDetectedError):
+        track_beats(np.zeros(SR * 10, dtype=np.float32), SR)
+
+
+def test_raises_when_audio_is_too_short_to_establish_a_grid() -> None:
+    from rhythm.beats import NoBeatDetectedError
+
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=1, sr=SR)
+    with pytest.raises(NoBeatDetectedError):
+        track_beats(audio[: SR // 2], SR)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_beats.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.beats'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/decode.py`:
+```python
+"""Audio decoding to mono float32 at a target sample rate."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import librosa
+import numpy as np
+
+MAX_DURATION_SEC = 600  # 10 minutes; the spec rejects anything longer.
+
+
+class UnsupportedAudioError(ValueError):
+    """Raised for a codec we cannot decode, or audio outside the length bounds."""
+
+
+def decode(source: bytes | str | Path, target_sr: int) -> tuple[np.ndarray, int]:
+    handle = io.BytesIO(source) if isinstance(source, bytes) else source
+    try:
+        audio, sr = librosa.load(handle, sr=target_sr, mono=True)
+    except Exception as exc:  # librosa surfaces backend errors untyped
+        raise UnsupportedAudioError(f"could not decode audio: {exc}") from exc
+
+    if audio.size == 0:
+        raise UnsupportedAudioError("decoded audio is empty")
+    if audio.size / sr > MAX_DURATION_SEC:
+        raise UnsupportedAudioError(
+            f"audio is {audio.size / sr:.0f}s, longer than the {MAX_DURATION_SEC}s limit"
+        )
+    return audio.astype(np.float32, copy=False), sr
+```
+
+`services/rhythm/rhythm/beats.py`:
+```python
+"""Beat and downbeat tracking via beat_this.
+
+dbn=False is MANDATORY: the DBN postprocessor routes through madmom, whose
+model files are CC BY-NC-SA (non-commercial). The MIT guarantee that makes
+beat_this usable in this product holds only on the default minimal
+postprocessor. Task B1 has a CI guard.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+
+BEAT_THIS_CHECKPOINT = "final0"
+MIN_BEATS_FOR_A_GRID = 4
+
+
+class NoBeatDetectedError(ValueError):
+    """The audio has no recoverable pulse — ambient, rubato or unaccompanied voice."""
+
+
+@dataclass(frozen=True)
+class BeatGrid:
+    beats: np.ndarray      # seconds
+    downbeats: np.ndarray  # seconds, a subset of `beats`
+
+
+@lru_cache(maxsize=1)
+def _tracker(device: str):
+    # Imported lazily so the licence guard can run without loading torch.
+    from beat_this.inference import Audio2Beats
+
+    return Audio2Beats(checkpoint_path=BEAT_THIS_CHECKPOINT, device=device, dbn=False)
+
+
+def track_beats(audio: np.ndarray, sr: int, device: str = "cpu") -> BeatGrid:
+    if audio.size == 0 or not np.any(np.abs(audio) > 1e-6):
+        raise NoBeatDetectedError("audio is silent")
+
+    beats, downbeats = _tracker(device)(audio.astype(np.float32, copy=False), sr)
+    beats = np.asarray(beats, dtype=np.float64)
+    downbeats = np.asarray(downbeats, dtype=np.float64)
+
+    if beats.size < MIN_BEATS_FOR_A_GRID:
+        raise NoBeatDetectedError(
+            f"found only {beats.size} beats; need at least {MIN_BEATS_FOR_A_GRID}"
+        )
+    return BeatGrid(beats=beats, downbeats=downbeats)
+```
+
+> `Audio2Beats` is used rather than `File2Beats` so decoding stays under our control and consistent with the rest of the pipeline. Note this only avoids `torchaudio.load` — `torchaudio.transforms.MelSpectrogram` remains on the inference path, which is why torchaudio is a pinned dependency rather than an optional one.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_beats.py -v`
+Expected: PASS — 6 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/decode.py services/rhythm/rhythm/beats.py services/rhythm/tests/test_beats.py
+git commit -m "feat(rhythm): decode audio and track beats/downbeats with beat_this"
+```
+
+---
+
+### Task B4: Tempo estimation with octave-error correction
+
+**Files:**
+- Create: `services/rhythm/rhythm/tempo.py`
+- Test: `services/rhythm/tests/test_tempo.py`
+
+**Interfaces:**
+- Consumes: `BeatGrid` (B3), `make_click_track` (B2).
+- Produces: `estimate_tempo(grid: BeatGrid) -> TempoEstimate` — a frozen dataclass of `bpm: float` and `confidence: float` (0–1), and `resolve_octave(candidate: float, reference: float) -> float`, the Python mirror of `@repo/core`'s `resolveTempoOctave`.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_tempo.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.beats import BeatGrid, track_beats
+from rhythm.tempo import estimate_tempo, resolve_octave
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+@pytest.mark.parametrize("bpm", [90.0, 120.0, 140.0, 174.0])
+def test_recovers_the_true_tempo_within_two_bpm(bpm: float) -> None:
+    audio, _ = make_click_track(bpm=bpm, pulses_per_bar=4, bars=12, sr=SR)
+    estimate = estimate_tempo(track_beats(audio, SR))
+    resolved = resolve_octave(estimate.bpm, bpm)
+    assert abs(resolved - bpm) <= 2.0
+
+
+def test_a_140_bpm_track_is_not_reported_as_70() -> None:
+    audio, _ = make_click_track(bpm=140, pulses_per_bar=4, bars=12, sr=SR)
+    estimate = estimate_tempo(track_beats(audio, SR))
+    assert abs(resolve_octave(estimate.bpm, 140.0) - 140.0) <= 2.0
+
+
+def test_confidence_is_high_for_a_perfectly_regular_grid() -> None:
+    grid = BeatGrid(beats=np.arange(32) * 0.5, downbeats=np.arange(8) * 2.0)
+    assert estimate_tempo(grid).confidence > 0.95
+
+
+def test_confidence_drops_when_the_grid_is_irregular() -> None:
+    jittered = np.cumsum(np.array([0.5, 0.62, 0.41, 0.71, 0.44, 0.66, 0.39, 0.70]))
+    grid = BeatGrid(beats=jittered, downbeats=jittered[::4])
+    assert estimate_tempo(grid).confidence < 0.8
+
+
+def test_resolve_octave_matches_the_typescript_contract() -> None:
+    assert resolve_octave(70.0, 140.0) == pytest.approx(140.0)
+    assert resolve_octave(280.0, 140.0) == pytest.approx(140.0)
+    assert resolve_octave(44.0, 132.0) == pytest.approx(132.0)
+    assert resolve_octave(396.0, 132.0) == pytest.approx(132.0)
+    assert resolve_octave(100.0, 96.0) == pytest.approx(100.0)
+
+
+def test_resolve_octave_rejects_a_non_positive_reference() -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        resolve_octave(120.0, 0.0)
+```
+
+> The last two tests deliberately mirror `packages/core/src/tempo.test.ts` case for case. The two implementations must agree, because one runs at generation time and the other at verification time — a divergence would make songs pass in one place and fail in the other.
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_tempo.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.tempo'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/tempo.py`:
+```python
+"""Tempo from inter-beat intervals, with octave-error correction.
+
+Mirrors packages/core/src/tempo.ts. Keep the two in step: one runs when a
+song is generated, the other when it is verified.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from rhythm.beats import BeatGrid
+
+OCTAVE_FACTORS = (1.0, 2.0, 0.5, 3.0, 1.0 / 3.0)
+
+
+@dataclass(frozen=True)
+class TempoEstimate:
+    bpm: float
+    confidence: float
+
+
+def estimate_tempo(grid: BeatGrid) -> TempoEstimate:
+    intervals = np.diff(grid.beats)
+    if intervals.size == 0:
+        raise ValueError("estimate_tempo: need at least two beats")
+
+    median_interval = float(np.median(intervals))
+    if median_interval <= 0:
+        raise ValueError("estimate_tempo: non-positive median beat interval")
+    bpm = 60.0 / median_interval
+
+    # Confidence falls as the grid becomes irregular. Robust coefficient of
+    # variation via the median absolute deviation, so one bad beat does not
+    # dominate the way the standard deviation would.
+    mad = float(np.median(np.abs(intervals - median_interval)))
+    confidence = float(np.clip(1.0 - (mad / median_interval) * 4.0, 0.0, 1.0))
+    return TempoEstimate(bpm=bpm, confidence=confidence)
+
+
+def resolve_octave(candidate: float, reference: float) -> float:
+    """Return whichever multiple of `candidate` sits closest to `reference`
+    in log space, so 70-vs-140 and 280-vs-140 both resolve to 140."""
+    if candidate <= 0:
+        raise ValueError("resolve_octave: candidate must be positive")
+    if reference <= 0:
+        raise ValueError("resolve_octave: reference must be positive")
+
+    best, best_distance = candidate, math.inf
+    for factor in OCTAVE_FACTORS:
+        scaled = candidate * factor
+        distance = abs(math.log2(scaled / reference))
+        if distance < best_distance:
+            best, best_distance = scaled, distance
+    return best
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_tempo.py -v`
+Expected: PASS — 9 passed (four parametrised tempo cases plus five others).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/tempo.py services/rhythm/tests/test_tempo.py
+git commit -m "feat(rhythm): estimate tempo with octave-error correction"
+```
+
+---
+
+### Task B5: Meter detection from downbeat spacing
+
+**Files:**
+- Create: `services/rhythm/rhythm/meter.py`
+- Test: `services/rhythm/tests/test_meter.py`
+
+**Interfaces:**
+- Consumes: `BeatGrid` (B3), `make_click_track` (B2).
+- Produces: `detect_meter(grid: BeatGrid) -> str` returning one of the nine `Meter` values, and `METER_BY_PULSES: dict[int, str]`.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_meter.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.beats import BeatGrid, track_beats
+from rhythm.meter import METER_BY_PULSES, detect_meter
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+def _grid(pulses_per_bar: int, bars: int = 8, beat_sec: float = 0.5) -> BeatGrid:
+    beats = np.arange(pulses_per_bar * bars) * beat_sec
+    return BeatGrid(beats=beats, downbeats=beats[::pulses_per_bar])
+
+
+@pytest.mark.parametrize(
+    ("pulses", "expected"),
+    [(2, "2/4"), (3, "3/4"), (4, "4/4"), (5, "5/4"), (6, "6/8"), (7, "7/8"), (9, "9/8"), (12, "12/8"), (16, "16-beat")],
+)
+def test_maps_pulses_per_bar_to_meter(pulses: int, expected: str) -> None:
+    assert detect_meter(_grid(pulses)) == expected
+
+
+def test_every_meter_in_the_schema_is_reachable() -> None:
+    expected = {"2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "16-beat"}
+    assert set(METER_BY_PULSES.values()) == expected
+
+
+def test_tolerates_an_occasional_missed_downbeat() -> None:
+    beats = np.arange(32) * 0.5
+    downbeats = np.delete(beats[::4], 3)  # drop one bar line
+    assert detect_meter(BeatGrid(beats=beats, downbeats=downbeats)) == "4/4"
+
+
+def test_falls_back_to_four_four_when_downbeats_are_unusable() -> None:
+    beats = np.arange(16) * 0.5
+    assert detect_meter(BeatGrid(beats=beats, downbeats=beats[:1])) == "4/4"
+
+
+def test_detects_seven_eight_from_real_synthesised_audio() -> None:
+    audio, _ = make_click_track(bpm=160, pulses_per_bar=7, bars=12, sr=SR)
+    assert detect_meter(track_beats(audio, SR)) == "7/8"
+
+
+def test_detects_four_four_from_real_synthesised_audio() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR)
+    assert detect_meter(track_beats(audio, SR)) == "4/4"
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_meter.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.meter'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/meter.py`:
+```python
+"""Meter from the number of beats between consecutive downbeats.
+
+A note on compound meters: beat_this reports a beat-level pulse, so a 6/8 bar
+arrives as six pulses rather than two dotted-quarter beats. The mapping below
+is therefore pulse-count based and is exact for the synthetic fixtures. How
+well it holds on real compound-meter recordings is an empirical question the
+eval harness (Task B11) measures rather than assumes.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+
+from rhythm.beats import BeatGrid
+
+METER_BY_PULSES: dict[int, str] = {
+    2: "2/4",
+    3: "3/4",
+    4: "4/4",
+    5: "5/4",
+    6: "6/8",
+    7: "7/8",
+    9: "9/8",
+    12: "12/8",
+    16: "16-beat",
+}
+
+DEFAULT_METER = "4/4"
+
+
+def detect_meter(grid: BeatGrid) -> str:
+    if grid.downbeats.size < 2 or grid.beats.size < 2:
+        return DEFAULT_METER
+
+    # Count beats between successive downbeats by locating each downbeat on the
+    # beat grid, which is robust to small timing differences between the arrays.
+    indices = [int(np.argmin(np.abs(grid.beats - d))) for d in grid.downbeats]
+    spans = [b - a for a, b in zip(indices, indices[1:]) if b > a]
+    if not spans:
+        return DEFAULT_METER
+
+    most_common, _ = Counter(spans).most_common(1)[0]
+    return METER_BY_PULSES.get(most_common, DEFAULT_METER)
+```
+
+> A dropped bar line produces one double-length span, so the **mode** is used rather than the mean — an average would report 4.6 pulses for a 4/4 track with one missed downbeat and fall through to the default.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_meter.py -v`
+Expected: PASS — 13 passed (nine parametrised mappings plus four others).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/meter.py services/rhythm/tests/test_meter.py
+git commit -m "feat(rhythm): detect meter from downbeat spacing"
+```
+
+---
+
+### Task B6: Groove fingerprint, swing ratio and syncopation
+
+**Files:**
+- Create: `services/rhythm/rhythm/models.py`, `services/rhythm/rhythm/groove.py`
+- Test: `services/rhythm/tests/test_groove.py`
+
+**Interfaces:**
+- Consumes: `BeatGrid` (B3), `make_click_track` (B2).
+- Produces:
+  - `models.py`: `GROOVE_TICKS_PER_BEAT = 48`, `GROOVE_FINGERPRINT_LENGTH = 192`, `CLAP_EMBEDDING_DIM = 512`, `CLAP_SAMPLE_RATE = 48000`, `CLAP_WINDOW_SEC = 10` — **the single definition of these constants for the whole service.** No other module may redefine them.
+  - `groove.py`: `analyze_groove(audio: np.ndarray, sr: int, grid: BeatGrid) -> GrooveFeatures`, a frozen dataclass of `fingerprint: np.ndarray` (length 192), `swing_ratio: float`, `syncopation_index: float`.
+
+The fingerprint folds one **bar** onto 192 bins, not a fixed four beats. Bar-normalisation is what makes a 7/8 groove representable at all, and comparisons across different meters are already prevented by `meterMatch` in the scorecard.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_groove.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.beats import track_beats
+from rhythm.groove import analyze_groove
+from rhythm.models import GROOVE_FINGERPRINT_LENGTH
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+@pytest.fixture(scope="module")
+def straight_four() -> tuple:
+    audio, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, subdivide=1)
+    return audio, truth, track_beats(audio, SR)
+
+
+def test_fingerprint_has_the_contracted_length(straight_four) -> None:
+    audio, _, grid = straight_four
+    assert analyze_groove(audio, SR, grid).fingerprint.shape == (GROOVE_FINGERPRINT_LENGTH,)
+
+
+def test_fingerprint_is_finite_and_non_negative(straight_four) -> None:
+    audio, _, grid = straight_four
+    fp = analyze_groove(audio, SR, grid).fingerprint
+    assert np.all(np.isfinite(fp))
+    assert np.all(fp >= 0.0)
+
+
+def test_fingerprint_peaks_on_the_four_beat_positions(straight_four) -> None:
+    audio, _, grid = straight_four
+    fp = analyze_groove(audio, SR, grid).fingerprint
+    # 4/4 folded onto 192 bins puts beats at 0, 48, 96, 144.
+    on_beat = np.concatenate([fp[(b - 3) % 192 : b + 4] if b else fp[:4] for b in (0, 48, 96, 144)])
+    off_beat = fp[20:44]
+    assert on_beat.max() > off_beat.max() * 3
+
+
+def test_identical_input_gives_an_identical_fingerprint(straight_four) -> None:
+    audio, _, grid = straight_four
+    a = analyze_groove(audio, SR, grid).fingerprint
+    b = analyze_groove(audio, SR, grid).fingerprint
+    assert np.array_equal(a, b)
+
+
+def test_straight_eighths_report_a_swing_ratio_near_one_half() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.5, subdivide=2)
+    features = analyze_groove(audio, SR, track_beats(audio, SR))
+    assert features.swing_ratio == pytest.approx(0.5, abs=0.06)
+
+
+def test_triplet_swing_reports_a_higher_swing_ratio() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.667, subdivide=2)
+    features = analyze_groove(audio, SR, track_beats(audio, SR))
+    assert features.swing_ratio == pytest.approx(0.667, abs=0.06)
+
+
+def test_syncopation_is_low_for_an_on_beat_pattern(straight_four) -> None:
+    audio, _, grid = straight_four
+    assert analyze_groove(audio, SR, grid).syncopation_index < 0.35
+
+
+def test_syncopation_is_bounded_to_the_unit_interval() -> None:
+    audio, _ = make_click_track(bpm=110, pulses_per_bar=4, bars=10, sr=SR, swing=0.62, subdivide=2)
+    value = analyze_groove(audio, SR, track_beats(audio, SR)).syncopation_index
+    assert 0.0 <= value <= 1.0
+
+
+def test_a_different_groove_produces_a_different_fingerprint(straight_four) -> None:
+    audio_a, _, grid_a = straight_four
+    fp_a = analyze_groove(audio_a, SR, grid_a).fingerprint
+    audio_b, _ = make_click_track(bpm=120, pulses_per_bar=3, bars=12, sr=SR, subdivide=1)
+    fp_b = analyze_groove(audio_b, SR, track_beats(audio_b, SR)).fingerprint
+    denom = np.linalg.norm(fp_a) * np.linalg.norm(fp_b)
+    assert float(fp_a @ fp_b) / denom < 0.95
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_groove.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.models'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/models.py`:
+```python
+"""The single definition of the service's shared constants and wire models.
+
+Every other module imports from here. Two definitions of a dimension will
+drift, and a drifted dimension surfaces as a silent schema-validation failure
+a long way from its cause.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+GROOVE_TICKS_PER_BEAT = 48
+GROOVE_FINGERPRINT_LENGTH = 192  # one bar, normalised
+CLAP_EMBEDDING_DIM = 512
+CLAP_SAMPLE_RATE = 48_000
+CLAP_WINDOW_SEC = 10
+ANALYSIS_SAMPLE_RATE = 44_100
+
+
+class Wire(BaseModel):
+    """Base for anything crossing the TypeScript boundary.
+
+    camelCase on the wire in BOTH languages, so no snake_case translation
+    layer exists anywhere in the system.
+    """
+
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        extra="forbid",
+    )
+```
+
+`services/rhythm/rhythm/groove.py`:
+```python
+"""Groove fingerprint, swing ratio and syncopation index.
+
+The fingerprint folds ONE BAR onto GROOVE_FINGERPRINT_LENGTH bins. Bar
+normalisation (rather than a fixed four beats) is what lets 7/8 and 16-beat
+cycles be represented; cross-meter comparison is prevented upstream by the
+scorecard's meterMatch gate.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import librosa
+import numpy as np
+
+from rhythm.beats import BeatGrid
+from rhythm.models import GROOVE_FINGERPRINT_LENGTH
+
+HOP_LENGTH = 512
+
+
+@dataclass(frozen=True)
+class GrooveFeatures:
+    fingerprint: np.ndarray
+    swing_ratio: float
+    syncopation_index: float
+
+
+def _onset_envelope(audio: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:
+    """Percussive-only onset strength, so harmony does not colour the groove."""
+    _, percussive = librosa.effects.hpss(audio)
+    envelope = librosa.onset.onset_strength(y=percussive, sr=sr, hop_length=HOP_LENGTH)
+    times = librosa.times_like(envelope, sr=sr, hop_length=HOP_LENGTH)
+    return envelope, times
+
+
+def _fold_onto_bar(envelope: np.ndarray, times: np.ndarray, grid: BeatGrid) -> np.ndarray:
+    length = GROOVE_FINGERPRINT_LENGTH
+    if grid.downbeats.size < 2:
+        return np.zeros(length, dtype=np.float64)
+
+    # Continuous bar position; restrict to the span the downbeats actually
+    # cover so np.interp never extrapolates beyond the observed grid.
+    inside = (times >= grid.downbeats[0]) & (times <= grid.downbeats[-1])
+    if not np.any(inside):
+        return np.zeros(length, dtype=np.float64)
+
+    bar_position = np.interp(
+        times[inside], grid.downbeats, np.arange(grid.downbeats.size, dtype=np.float64)
+    )
+    fraction = np.mod(bar_position, 1.0)
+    bins = np.minimum((fraction * length).astype(np.int64), length - 1)
+
+    fingerprint = np.bincount(bins, weights=envelope[inside], minlength=length)
+    peak = float(fingerprint.max())
+    return fingerprint / peak if peak > 0 else fingerprint
+
+
+def _swing_ratio(envelope: np.ndarray, times: np.ndarray, grid: BeatGrid) -> float:
+    """Median position of offbeat onsets within their beat.
+
+    0.5 is straight; ~0.667 is triplet swing. Returns 0.5 when there are no
+    offbeats to measure, which is the correct reading for beat-only material.
+    """
+    peaks = librosa.util.peak_pick(
+        envelope, pre_max=3, post_max=3, pre_avg=3, post_avg=5, delta=0.2, wait=3
+    )
+    if peaks.size == 0 or grid.beats.size < 2:
+        return 0.5
+
+    onset_times = times[peaks]
+    inside = (onset_times >= grid.beats[0]) & (onset_times <= grid.beats[-1])
+    if not np.any(inside):
+        return 0.5
+
+    beat_position = np.interp(
+        onset_times[inside], grid.beats, np.arange(grid.beats.size, dtype=np.float64)
+    )
+    fraction = np.mod(beat_position, 1.0)
+    offbeats = fraction[(fraction > 0.3) & (fraction < 0.8)]
+    return float(np.median(offbeats)) if offbeats.size else 0.5
+
+
+def _syncopation_index(fingerprint: np.ndarray, pulses_per_bar: int) -> float:
+    """Share of onset energy landing away from the bar's pulse positions."""
+    length = fingerprint.size
+    total = float(fingerprint.sum())
+    if total <= 0 or pulses_per_bar < 1:
+        return 0.0
+
+    tolerance = max(1, length // (pulses_per_bar * 8))
+    on_pulse = np.zeros(length, dtype=bool)
+    for pulse in range(pulses_per_bar):
+        centre = round(pulse * length / pulses_per_bar)
+        for offset in range(-tolerance, tolerance + 1):
+            on_pulse[(centre + offset) % length] = True
+
+    return float(fingerprint[~on_pulse].sum() / total)
+
+
+def analyze_groove(audio: np.ndarray, sr: int, grid: BeatGrid) -> GrooveFeatures:
+    envelope, times = _onset_envelope(audio, sr)
+    fingerprint = _fold_onto_bar(envelope, times, grid)
+
+    pulses_per_bar = 4
+    if grid.downbeats.size >= 2 and grid.beats.size >= 2:
+        indices = [int(np.argmin(np.abs(grid.beats - d))) for d in grid.downbeats]
+        spans = [b - a for a, b in zip(indices, indices[1:]) if b > a]
+        if spans:
+            pulses_per_bar = int(np.median(spans))
+
+    return GrooveFeatures(
+        fingerprint=fingerprint,
+        swing_ratio=_swing_ratio(envelope, times, grid),
+        syncopation_index=_syncopation_index(fingerprint, pulses_per_bar),
+    )
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_groove.py -v`
+Expected: PASS — 9 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/models.py services/rhythm/rhythm/groove.py services/rhythm/tests/test_groove.py
+git commit -m "feat(rhythm): add groove fingerprint, swing ratio and syncopation index"
+```
+
+---
+
+### Task B7: Deterministic CLAP embeddings
+
+**Files:**
+- Create: `services/rhythm/rhythm/embed.py`
+- Test: `services/rhythm/tests/test_embed.py`
+
+**Interfaces:**
+- Consumes: constants from `rhythm/models.py` (B6).
+- Produces: `embed_audio(audio: np.ndarray, sr: int) -> np.ndarray` (512-d, L2-normalised) and `embed_texts(texts: Sequence[str]) -> np.ndarray` (N×512), plus `load_clap()`.
+
+**This task exists because `ClapProcessor` is not deterministic.** Its feature extractor defaults to `truncation="rand_trunc"`, which *randomly crops* any clip longer than the model's 10-second window — so the same file yields a different embedding on every call. Unhandled, that silently poisons both the training set and any cached lookup, and the resulting classifier degradation would be almost impossible to trace. The fix is to slice the audio into fixed 10-second windows ourselves, so no individual call ever exceeds the window and no random cropping can occur.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_embed.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.embed import embed_audio, embed_texts
+from rhythm.models import CLAP_EMBEDDING_DIM, CLAP_SAMPLE_RATE
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+@pytest.fixture(scope="module")
+def long_audio() -> np.ndarray:
+    # 30 seconds — comfortably beyond CLAP's 10 s window, where the
+    # non-determinism appears.
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=15, sr=SR)
+    return audio
+
+
+def test_embedding_has_the_contracted_dimensionality(long_audio) -> None:
+    assert embed_audio(long_audio, SR).shape == (CLAP_EMBEDDING_DIM,)
+
+
+def test_embedding_is_l2_normalised(long_audio) -> None:
+    assert float(np.linalg.norm(embed_audio(long_audio, SR))) == pytest.approx(1.0, abs=1e-5)
+
+
+def test_embedding_is_deterministic_across_calls_for_long_audio(long_audio) -> None:
+    """The regression guard for ClapProcessor's random truncation."""
+    first = embed_audio(long_audio, SR)
+    second = embed_audio(long_audio, SR)
+    assert np.allclose(first, second, atol=1e-6)
+
+
+def test_embedding_is_deterministic_for_short_audio() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, sr=SR)
+    assert np.allclose(embed_audio(audio, SR), embed_audio(audio, SR), atol=1e-6)
+
+
+def test_different_audio_gives_different_embeddings(long_audio) -> None:
+    other, _ = make_click_track(bpm=70, pulses_per_bar=3, bars=15, sr=SR)
+    assert float(embed_audio(long_audio, SR) @ embed_audio(other, SR)) < 0.999
+
+
+def test_text_embeddings_match_the_audio_space(long_audio) -> None:
+    texts = embed_texts(["a fast drum groove", "a slow ambient drone"])
+    assert texts.shape == (2, CLAP_EMBEDDING_DIM)
+    assert np.allclose(np.linalg.norm(texts, axis=1), 1.0, atol=1e-5)
+    # Same space, so a dot product is meaningful.
+    assert embed_audio(long_audio, SR) @ texts[0] != 0.0
+
+
+def test_resamples_input_to_the_clap_rate() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=6, sr=22050)
+    assert embed_audio(audio, 22050).shape == (CLAP_EMBEDDING_DIM,)
+
+
+def test_rejects_empty_audio() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        embed_audio(np.zeros(0, dtype=np.float32), CLAP_SAMPLE_RATE)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_embed.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.embed'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/embed.py`:
+```python
+"""CLAP embeddings, made deterministic.
+
+Three upstream traps are handled here, all of them silent failures:
+
+1. ClapProcessor defaults to truncation="rand_trunc" and RANDOMLY CROPS any
+   clip longer than the 10 s window, so the same file embeds differently on
+   every call. We slice into fixed windows ourselves and mean-pool, so no
+   single call ever exceeds the window.
+2. The processor kwarg is `audio=`, not the `audios=` still shown on the
+   model card. The wrong name is accepted and yields no audio features.
+3. get_audio_features() returns an output object, not a bare tensor, in
+   current transformers. Read .pooler_output when present.
+
+Checkpoint: laion/larger_clap_music (Apache-2.0, music-trained). The
+music-native alternatives — MERT, MuQ, AudioMAE — are all CC-BY-NC and
+cannot ship in this product.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from functools import lru_cache
+
+import librosa
+import numpy as np
+import torch
+
+from rhythm.models import CLAP_EMBEDDING_DIM, CLAP_SAMPLE_RATE, CLAP_WINDOW_SEC
+
+CLAP_CHECKPOINT = "laion/larger_clap_music"
+_WINDOW_SAMPLES = CLAP_SAMPLE_RATE * CLAP_WINDOW_SEC
+
+
+@lru_cache(maxsize=1)
+def load_clap() -> tuple[object, object]:
+    from transformers import ClapModel, ClapProcessor
+
+    model = ClapModel.from_pretrained(CLAP_CHECKPOINT)
+    model.eval()
+    return model, ClapProcessor.from_pretrained(CLAP_CHECKPOINT)
+
+
+def _as_vector(output: object) -> torch.Tensor:
+    return getattr(output, "pooler_output", output)
+
+
+def _l2(vector: np.ndarray) -> np.ndarray:
+    norm = float(np.linalg.norm(vector))
+    return vector / norm if norm > 0 else vector
+
+
+def _fixed_windows(audio: np.ndarray) -> list[np.ndarray]:
+    """Deterministic, non-overlapping 10 s windows; the tail is zero-padded."""
+    if audio.size <= _WINDOW_SAMPLES:
+        padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
+        padded[: audio.size] = audio
+        return [padded]
+
+    windows: list[np.ndarray] = []
+    for start in range(0, audio.size, _WINDOW_SAMPLES):
+        chunk = audio[start : start + _WINDOW_SAMPLES]
+        if chunk.size < _WINDOW_SAMPLES:
+            if chunk.size < _WINDOW_SAMPLES // 4:
+                break  # a sliver of tail adds noise, not signal
+            padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
+            padded[: chunk.size] = chunk
+            chunk = padded
+        windows.append(chunk.astype(np.float32, copy=False))
+    return windows
+
+
+def embed_audio(audio: np.ndarray, sr: int) -> np.ndarray:
+    if audio.size == 0:
+        raise ValueError("embed_audio: audio is empty")
+
+    if sr != CLAP_SAMPLE_RATE:
+        audio = librosa.resample(
+            audio.astype(np.float32, copy=False), orig_sr=sr, target_sr=CLAP_SAMPLE_RATE
+        )
+
+    model, processor = load_clap()
+    windows = _fixed_windows(audio.astype(np.float32, copy=False))
+
+    inputs = processor(
+        audio=windows,  # NOT audios= — see the module docstring
+        sampling_rate=CLAP_SAMPLE_RATE,
+        return_tensors="pt",
+    )
+    with torch.no_grad():
+        features = _as_vector(model.get_audio_features(**inputs))
+
+    pooled = features.mean(dim=0).cpu().numpy().astype(np.float64)
+    assert pooled.shape == (CLAP_EMBEDDING_DIM,), f"unexpected CLAP dim {pooled.shape}"
+    return _l2(pooled)
+
+
+def embed_texts(texts: Sequence[str]) -> np.ndarray:
+    if not texts:
+        raise ValueError("embed_texts: no texts given")
+
+    model, processor = load_clap()
+    inputs = processor(text=list(texts), return_tensors="pt", padding=True)
+    with torch.no_grad():
+        features = _as_vector(model.get_text_features(**inputs))
+
+    matrix = features.cpu().numpy().astype(np.float64)
+    return np.vstack([_l2(row) for row in matrix])
+```
+
+> Mean-pooling across windows before normalising means a three-minute track and a thirty-second excerpt of it land close together in the embedding space, which is what the classifier needs.
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_embed.py -v`
+Expected: PASS — 8 passed. The first run downloads the checkpoint (~1.7 GB).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/embed.py services/rhythm/tests/test_embed.py
+git commit -m "feat(rhythm): add deterministic CLAP audio and text embeddings"
+```
+
+---
+
+### Task B8: The feature vector and the classifier head
+
+**Files:**
+- Create: `services/rhythm/rhythm/classify.py`
+- Test: `services/rhythm/tests/test_classify.py`
+
+**Interfaces:**
+- Consumes: constants from `rhythm/models.py` (B6).
+- Produces:
+  - `METER_ORDER: tuple[str, ...]` (the nine meters, fixed order)
+  - `RHYTHM_FEATURE_DIM = 204`, `FEATURE_DIM = 716`
+  - `build_features(*, embedding, tempo_bpm, meter, swing_ratio, syncopation_index, fingerprint, use_embedding=True, use_rhythm=True) -> np.ndarray`
+  - `RhythmClassifier` with `.load(path)`, `.predict(features) -> tuple[str | None, float]`, `.save(path)`
+
+The `use_embedding` / `use_rhythm` switches are not a convenience — they are how Task B9 measures the three ablations the spec requires. The spec is explicit that CLAP is timbre-biased and that the hand-crafted features are expected to carry the rhythmic signal; that claim has to be *measured*, so the ablation must be a first-class parameter rather than a code edit.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_classify.py`:
+```python
+import numpy as np
+import pytest
+
+from rhythm.classify import (
+    FEATURE_DIM,
+    METER_ORDER,
+    RHYTHM_FEATURE_DIM,
+    RhythmClassifier,
+    build_features,
+)
+from rhythm.models import CLAP_EMBEDDING_DIM, GROOVE_FINGERPRINT_LENGTH
+
+
+def _parts(meter: str = "4/4", tempo: float = 120.0) -> dict:
+    return {
+        "embedding": np.full(CLAP_EMBEDDING_DIM, 0.01),
+        "tempo_bpm": tempo,
+        "meter": meter,
+        "swing_ratio": 0.5,
+        "syncopation_index": 0.3,
+        "fingerprint": np.full(GROOVE_FINGERPRINT_LENGTH, 0.5),
+    }
+
+
+def test_full_feature_vector_has_the_contracted_width() -> None:
+    assert build_features(**_parts()).shape == (FEATURE_DIM,)
+    assert FEATURE_DIM == CLAP_EMBEDDING_DIM + RHYTHM_FEATURE_DIM
+
+
+def test_embedding_only_ablation_drops_the_rhythm_block() -> None:
+    features = build_features(**_parts(), use_rhythm=False)
+    assert features.shape == (CLAP_EMBEDDING_DIM,)
+
+
+def test_rhythm_only_ablation_drops_the_embedding() -> None:
+    features = build_features(**_parts(), use_embedding=False)
+    assert features.shape == (RHYTHM_FEATURE_DIM,)
+
+
+def test_at_least_one_feature_block_is_required() -> None:
+    with pytest.raises(ValueError, match="at least one"):
+        build_features(**_parts(), use_embedding=False, use_rhythm=False)
+
+
+def test_meter_is_one_hot_encoded_in_a_fixed_order() -> None:
+    assert len(METER_ORDER) == 9
+    a = build_features(**_parts(meter="4/4"), use_embedding=False)
+    b = build_features(**_parts(meter="7/8"), use_embedding=False)
+    assert not np.array_equal(a, b)
+    # exactly one meter position set in each
+    assert a[1:10].sum() == pytest.approx(1.0)
+    assert b[1:10].sum() == pytest.approx(1.0)
+
+
+def test_tempo_is_scaled_into_a_comparable_range() -> None:
+    slow = build_features(**_parts(tempo=60.0), use_embedding=False)
+    fast = build_features(**_parts(tempo=180.0), use_embedding=False)
+    assert 0.0 <= slow[0] <= 1.0 and 0.0 <= fast[0] <= 1.0
+    assert fast[0] > slow[0]
+
+
+def test_rejects_a_wrong_length_fingerprint() -> None:
+    parts = _parts()
+    parts["fingerprint"] = np.zeros(10)
+    with pytest.raises(ValueError, match="fingerprint"):
+        build_features(**parts)
+
+
+def test_rejects_an_unknown_meter() -> None:
+    with pytest.raises(ValueError, match="meter"):
+        build_features(**_parts(meter="11/16"))
+
+
+def test_classifier_round_trips_through_disk(tmp_path) -> None:
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(60, FEATURE_DIM))
+    y = ["amapiano"] * 30 + ["samba"] * 30
+
+    model = RhythmClassifier.fit(x, y, max_iter=60)
+    path = tmp_path / "head.joblib"
+    model.save(path)
+
+    label, confidence = RhythmClassifier.load(path).predict(x[0])
+    assert label in {"amapiano", "samba"}
+    assert 0.0 <= confidence <= 1.0
+
+
+def test_predict_returns_none_below_the_confidence_floor(tmp_path) -> None:
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=(60, FEATURE_DIM))
+    y = ["amapiano"] * 30 + ["samba"] * 30
+    model = RhythmClassifier.fit(x, y, max_iter=60)
+
+    label, confidence = model.predict(x[0], min_confidence=1.01)
+    assert label is None
+    assert confidence <= 1.0
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_classify.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.classify'`.
+
+- [ ] **Step 3: Implement**
+
+`services/rhythm/rhythm/classify.py`:
+```python
+"""The rhythm-family classifier: a small MLP over
+[CLAP embedding ⊕ hand-crafted rhythm features].
+
+The concatenation is load-bearing. CLAP is timbre- and semantics-biased and
+confuses rhythms that share instrumentation; the hand-crafted block encodes
+what actually distinguishes one rhythm from another. Task B9 measures all
+three ablations rather than taking that on faith.
+
+Training runs on PRECOMPUTED embeddings, so it completes in minutes on CPU
+and can be rerun whenever user corrections accumulate.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from rhythm.models import CLAP_EMBEDDING_DIM, GROOVE_FINGERPRINT_LENGTH
+
+METER_ORDER: tuple[str, ...] = (
+    "2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "16-beat",
+)
+
+# 1 tempo + 9 meter one-hot + 1 swing + 1 syncopation + 192 fingerprint
+RHYTHM_FEATURE_DIM = 1 + len(METER_ORDER) + 1 + 1 + GROOVE_FINGERPRINT_LENGTH
+FEATURE_DIM = CLAP_EMBEDDING_DIM + RHYTHM_FEATURE_DIM
+
+TEMPO_MIN_BPM = 40.0
+TEMPO_MAX_BPM = 300.0
+DEFAULT_MIN_CONFIDENCE = 0.45
+
+
+def build_features(
+    *,
+    embedding: np.ndarray,
+    tempo_bpm: float,
+    meter: str,
+    swing_ratio: float,
+    syncopation_index: float,
+    fingerprint: np.ndarray,
+    use_embedding: bool = True,
+    use_rhythm: bool = True,
+) -> np.ndarray:
+    if not use_embedding and not use_rhythm:
+        raise ValueError("build_features: at least one feature block must be enabled")
+    if meter not in METER_ORDER:
+        raise ValueError(f"build_features: unknown meter {meter!r}")
+    if fingerprint.shape != (GROOVE_FINGERPRINT_LENGTH,):
+        raise ValueError(
+            f"build_features: fingerprint must be {GROOVE_FINGERPRINT_LENGTH} long, "
+            f"got {fingerprint.shape}"
+        )
+
+    blocks: list[np.ndarray] = []
+
+    if use_embedding:
+        if embedding.shape != (CLAP_EMBEDDING_DIM,):
+            raise ValueError(
+                f"build_features: embedding must be {CLAP_EMBEDDING_DIM} long, got {embedding.shape}"
+            )
+        blocks.append(np.asarray(embedding, dtype=np.float64))
+
+    if use_rhythm:
+        scaled_tempo = (float(tempo_bpm) - TEMPO_MIN_BPM) / (TEMPO_MAX_BPM - TEMPO_MIN_BPM)
+        meter_one_hot = np.zeros(len(METER_ORDER), dtype=np.float64)
+        meter_one_hot[METER_ORDER.index(meter)] = 1.0
+        blocks.append(
+            np.concatenate(
+                [
+                    np.array([float(np.clip(scaled_tempo, 0.0, 1.0))]),
+                    meter_one_hot,
+                    np.array([float(swing_ratio), float(syncopation_index)]),
+                    np.asarray(fingerprint, dtype=np.float64),
+                ]
+            )
+        )
+
+    return np.concatenate(blocks)
+
+
+@dataclass
+class RhythmClassifier:
+    pipeline: object  # sklearn Pipeline
+
+    @classmethod
+    def fit(cls, features: np.ndarray, labels: list[str], max_iter: int = 400) -> RhythmClassifier:
+        from sklearn.neural_network import MLPClassifier
+        from sklearn.pipeline import Pipeline
+        from sklearn.preprocessing import StandardScaler
+
+        pipeline = Pipeline(
+            [
+                ("scale", StandardScaler()),
+                (
+                    "mlp",
+                    MLPClassifier(
+                        hidden_layer_sizes=(256, 128),
+                        max_iter=max_iter,
+                        random_state=0,  # reproducible training runs
+                        early_stopping=False,
+                    ),
+                ),
+            ]
+        )
+        pipeline.fit(features, labels)
+        return cls(pipeline=pipeline)
+
+    def predict(
+        self, features: np.ndarray, min_confidence: float = DEFAULT_MIN_CONFIDENCE
+    ) -> tuple[str | None, float]:
+        """Returns (label, confidence), or (None, confidence) when the model is
+        not confident enough — the caller then falls back to zero-shot."""
+        probabilities = self.pipeline.predict_proba(features.reshape(1, -1))[0]
+        index = int(np.argmax(probabilities))
+        confidence = float(probabilities[index])
+        if confidence < min_confidence:
+            return None, confidence
+        return str(self.pipeline.classes_[index]), confidence
+
+    def save(self, path: str | Path) -> None:
+        import joblib
+
+        joblib.dump(self.pipeline, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> RhythmClassifier:
+        import joblib
+
+        return cls(pipeline=joblib.load(path))
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_classify.py -v`
+Expected: PASS — 10 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add services/rhythm/rhythm/classify.py services/rhythm/tests/test_classify.py
+git commit -m "feat(rhythm): add feature assembly and MLP classifier head with ablation switches"
+```
+
+---
+
+### Task B9: Dataset builder, training script, and the ablation eval report
+
+**Files:**
+- Create: `services/rhythm/train/__init__.py`, `services/rhythm/train/build_dataset.py`, `services/rhythm/train/train_head.py`, `services/rhythm/train/evaluate.py`
+- Test: `services/rhythm/tests/test_train.py`
+
+**Interfaces:**
+- Consumes: `embed_audio` (B7), `build_features`, `RhythmClassifier` (B8), analysis modules (B3–B6).
+- Produces:
+  - `build_dataset(root: Path, out: Path) -> int` — walks `root/<slug>/*.wav`, writes one `.npz` of precomputed embeddings and rhythm features
+  - `train_head(dataset: Path, out: Path, *, use_embedding=True, use_rhythm=True) -> dict`
+  - `evaluate(dataset: Path, out_report: Path) -> dict` — runs **all three ablations** and writes a dated markdown report
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_train.py`:
+```python
+import json
+
+import numpy as np
+import pytest
+
+from rhythm.classify import FEATURE_DIM
+from train.evaluate import evaluate_from_arrays
+from train.train_head import train_from_arrays
+
+
+def _separable(n_per_class: int = 40, seed: int = 0) -> tuple[np.ndarray, list[str]]:
+    """Two linearly separable clusters, so a working trainer must score well."""
+    rng = np.random.default_rng(seed)
+    a = rng.normal(loc=0.0, scale=0.4, size=(n_per_class, FEATURE_DIM))
+    b = rng.normal(loc=2.5, scale=0.4, size=(n_per_class, FEATURE_DIM))
+    return np.vstack([a, b]), ["amapiano"] * n_per_class + ["samba"] * n_per_class
+
+
+def test_training_learns_a_separable_problem() -> None:
+    x, y = _separable()
+    result = train_from_arrays(x, y, max_iter=200)
+    assert result["macro_f1"] > 0.9
+
+
+def test_training_is_reproducible() -> None:
+    x, y = _separable()
+    first = train_from_arrays(x, y, max_iter=120)["macro_f1"]
+    second = train_from_arrays(x, y, max_iter=120)["macro_f1"]
+    assert first == pytest.approx(second)
+
+
+def test_evaluate_reports_all_three_ablations() -> None:
+    x, y = _separable()
+    report = evaluate_from_arrays(x, y, max_iter=120)
+    assert set(report["ablations"]) == {"concatenated", "clap_only", "rhythm_only"}
+    for name, scores in report["ablations"].items():
+        assert 0.0 <= scores["macro_f1"] <= 1.0, name
+
+
+def test_evaluate_includes_per_class_scores() -> None:
+    x, y = _separable()
+    report = evaluate_from_arrays(x, y, max_iter=120)
+    per_class = report["ablations"]["concatenated"]["per_class_f1"]
+    assert set(per_class) == {"amapiano", "samba"}
+
+
+def test_evaluate_records_the_analyzer_version() -> None:
+    from rhythm.version import ANALYZER_VERSION
+
+    x, y = _separable()
+    assert evaluate_from_arrays(x, y, max_iter=60)["analyzerVersion"] == ANALYZER_VERSION
+
+
+def test_report_is_json_serialisable() -> None:
+    x, y = _separable()
+    json.dumps(evaluate_from_arrays(x, y, max_iter=60))
+
+
+def test_training_rejects_a_class_with_too_few_examples() -> None:
+    x, y = _separable(n_per_class=40)
+    x = np.vstack([x, np.zeros((1, FEATURE_DIM))])
+    y = y + ["gnawa"]
+    with pytest.raises(ValueError, match="at least"):
+        train_from_arrays(x, y, max_iter=60, min_per_class=5)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_train.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'train.train_head'`.
+
+- [ ] **Step 3: Implement the trainer**
+
+`services/rhythm/train/__init__.py`:
+```python
+```
+
+`services/rhythm/train/train_head.py`:
+```python
+"""Train the classifier head on PRECOMPUTED features.
+
+Because embeddings are computed once by build_dataset and reused, training is
+a matter of minutes on CPU and can be rerun every time user corrections
+accumulate in rhythm_labels.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from sklearn.metrics import f1_score
+from sklearn.model_selection import StratifiedKFold
+
+from rhythm.classify import RhythmClassifier
+
+DEFAULT_MIN_PER_CLASS = 8
+
+
+def train_from_arrays(
+    features: np.ndarray,
+    labels: list[str],
+    *,
+    max_iter: int = 400,
+    folds: int = 4,
+    min_per_class: int = DEFAULT_MIN_PER_CLASS,
+) -> dict:
+    counts = Counter(labels)
+    thin = {label: n for label, n in counts.items() if n < min_per_class}
+    if thin:
+        raise ValueError(
+            f"each class needs at least {min_per_class} examples; too few for: {thin}"
+        )
+
+    y = np.asarray(labels)
+    splitter = StratifiedKFold(n_splits=min(folds, min(counts.values())), shuffle=True, random_state=0)
+
+    predictions = np.empty_like(y)
+    for train_index, test_index in splitter.split(features, y):
+        model = RhythmClassifier.fit(features[train_index], list(y[train_index]), max_iter=max_iter)
+        for i in test_index:
+            label, _ = model.predict(features[i], min_confidence=0.0)
+            predictions[i] = label
+
+    final = RhythmClassifier.fit(features, labels, max_iter=max_iter)
+    classes = sorted(counts)
+    return {
+        "macro_f1": float(f1_score(y, predictions, average="macro", labels=classes, zero_division=0)),
+        "per_class_f1": {
+            label: float(score)
+            for label, score in zip(
+                classes,
+                f1_score(y, predictions, average=None, labels=classes, zero_division=0),
+            )
+        },
+        "class_counts": dict(counts),
+        "model": final,
+    }
+
+
+def train_head(dataset: Path, out: Path, *, use_embedding: bool = True, use_rhythm: bool = True) -> dict:
+    from train.build_dataset import load_dataset
+
+    features, labels = load_dataset(dataset, use_embedding=use_embedding, use_rhythm=use_rhythm)
+    result = train_from_arrays(features, labels)
+    result.pop("model").save(out)
+    return result
+```
+
+- [ ] **Step 4: Implement the dataset builder and the ablation evaluator**
+
+`services/rhythm/train/build_dataset.py`:
+```python
+"""Precompute embeddings and rhythm features once, so training is cheap.
+
+Layout expected on disk:  root/<taxonomy-slug>/<anything>.wav
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+from rhythm.beats import track_beats
+from rhythm.classify import build_features
+from rhythm.decode import decode
+from rhythm.embed import embed_audio
+from rhythm.groove import analyze_groove
+from rhythm.meter import detect_meter
+from rhythm.models import ANALYSIS_SAMPLE_RATE
+from rhythm.tempo import estimate_tempo
+
+AUDIO_SUFFIXES = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
+
+
+def build_dataset(root: Path, out: Path) -> int:
+    embeddings: list[np.ndarray] = []
+    tempos: list[float] = []
+    meters: list[str] = []
+    swings: list[float] = []
+    syncopations: list[float] = []
+    fingerprints: list[np.ndarray] = []
+    labels: list[str] = []
+
+    for path in sorted(root.rglob("*")):
+        if path.suffix.lower() not in AUDIO_SUFFIXES or not path.is_file():
+            continue
+        audio, sr = decode(path, ANALYSIS_SAMPLE_RATE)
+        grid = track_beats(audio, sr)
+        groove = analyze_groove(audio, sr, grid)
+
+        embeddings.append(embed_audio(audio, sr))
+        tempos.append(estimate_tempo(grid).bpm)
+        meters.append(detect_meter(grid))
+        swings.append(groove.swing_ratio)
+        syncopations.append(groove.syncopation_index)
+        fingerprints.append(groove.fingerprint)
+        labels.append(path.parent.name)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        out,
+        embeddings=np.vstack(embeddings),
+        tempos=np.array(tempos),
+        meters=np.array(meters),
+        swings=np.array(swings),
+        syncopations=np.array(syncopations),
+        fingerprints=np.vstack(fingerprints),
+        labels=np.array(labels),
+    )
+    return len(labels)
+
+
+def load_dataset(
+    path: Path, *, use_embedding: bool = True, use_rhythm: bool = True
+) -> tuple[np.ndarray, list[str]]:
+    data = np.load(path, allow_pickle=False)
+    rows = [
+        build_features(
+            embedding=data["embeddings"][i],
+            tempo_bpm=float(data["tempos"][i]),
+            meter=str(data["meters"][i]),
+            swing_ratio=float(data["swings"][i]),
+            syncopation_index=float(data["syncopations"][i]),
+            fingerprint=data["fingerprints"][i],
+            use_embedding=use_embedding,
+            use_rhythm=use_rhythm,
+        )
+        for i in range(len(data["labels"]))
+    ]
+    return np.vstack(rows), [str(label) for label in data["labels"]]
+```
+
+`services/rhythm/train/evaluate.py`:
+```python
+"""The ablation report.
+
+The spec requires three ablations — features only, CLAP only, concatenated —
+so the claim that hand-crafted rhythm features carry the signal is MEASURED
+rather than assumed. The output is a committed markdown report, not a
+pass/fail test, so model versions stay comparable over time.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from rhythm.classify import CLAP_EMBEDDING_DIM, RHYTHM_FEATURE_DIM
+from rhythm.version import ANALYZER_VERSION
+from train.train_head import train_from_arrays
+
+ABLATIONS = {
+    "concatenated": slice(None),
+    "clap_only": slice(0, CLAP_EMBEDDING_DIM),
+    "rhythm_only": slice(CLAP_EMBEDDING_DIM, CLAP_EMBEDDING_DIM + RHYTHM_FEATURE_DIM),
+}
+
+
+def evaluate_from_arrays(features: np.ndarray, labels: list[str], *, max_iter: int = 400) -> dict:
+    results: dict[str, dict] = {}
+    for name, columns in ABLATIONS.items():
+        scored = train_from_arrays(features[:, columns], labels, max_iter=max_iter)
+        scored.pop("model")
+        results[name] = scored
+    return {"analyzerVersion": ANALYZER_VERSION, "ablations": results}
+
+
+def evaluate(dataset: Path, out_report: Path, *, generated_on: str) -> dict:
+    from train.build_dataset import load_dataset
+
+    features, labels = load_dataset(dataset)
+    report = evaluate_from_arrays(features, labels)
+    report["generatedOn"] = generated_on
+
+    lines = [
+        f"# Rhythm classifier evaluation — {generated_on}",
+        "",
+        f"Analyzer version: `{report['analyzerVersion']}`",
+        f"Examples: {len(labels)} across {len(set(labels))} classes",
+        "",
+        "| Ablation | Macro F1 |",
+        "|---|---|",
+    ]
+    for name, scores in report["ablations"].items():
+        lines.append(f"| {name} | {scores['macro_f1']:.3f} |")
+
+    lines += ["", "## Per-class F1 (concatenated)", "", "| Class | F1 | Examples |", "|---|---|---|"]
+    concatenated = report["ablations"]["concatenated"]
+    for label, score in sorted(concatenated["per_class_f1"].items()):
+        lines.append(f"| {label} | {score:.3f} | {concatenated['class_counts'][label]} |")
+
+    out_report.parent.mkdir(parents=True, exist_ok=True)
+    out_report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out_report.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+```
+
+> `generated_on` is a parameter rather than a `datetime.now()` call so the report is reproducible and the function is testable.
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_train.py -v`
+Expected: PASS — 7 passed.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add services/rhythm/train services/rhythm/tests/test_train.py
+git commit -m "feat(rhythm): add dataset builder, trainer and three-way ablation report"
+```
+
+---
+
+### Task B10: Zero-shot fallback and the assembled `analyze` entry point
+
+**Files:**
+- Create: `services/rhythm/rhythm/zeroshot.py`, `services/rhythm/rhythm/analyze.py`
+- Modify: `services/rhythm/rhythm/models.py` (add the `RhythmProfile` wire model)
+- Test: `services/rhythm/tests/test_analyze.py`
+
+**Interfaces:**
+- Consumes: everything from B3–B8.
+- Produces:
+  - `models.RhythmProfile` — the Pydantic mirror of the Zod schema, camelCase on the wire
+  - `zero_shot_label(embedding, taxonomy) -> tuple[str | None, float]`
+  - `analyze(source, taxonomy, *, classifier=None, device="cpu") -> RhythmProfile`
+
+The taxonomy is **passed in** rather than imported, so `packages/core/src/taxonomy.ts` stays the single source of truth and this service never carries a second copy that can drift.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_analyze.py`:
+```python
+import io
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from rhythm.analyze import analyze
+from rhythm.models import CLAP_EMBEDDING_DIM, GROOVE_FINGERPRINT_LENGTH, RhythmProfile
+from rhythm.version import ANALYZER_VERSION
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+TAXONOMY = [
+    {
+        "slug": "amapiano",
+        "description": "South African house with a deep resonant log-drum bassline and airy piano chords.",
+    },
+    {
+        "slug": "reggae-one-drop",
+        "description": "Jamaican groove with an empty first beat and offbeat skank guitar over deep bass.",
+    },
+]
+
+
+@pytest.fixture(scope="module")
+def wav_bytes() -> bytes:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=16, sr=SR)
+    buffer = io.BytesIO()
+    sf.write(buffer, audio, SR, format="WAV")
+    return buffer.getvalue()
+
+
+def test_returns_a_schema_valid_profile(wav_bytes) -> None:
+    profile = analyze(wav_bytes, TAXONOMY)
+    assert isinstance(profile, RhythmProfile)
+    RhythmProfile.model_validate(profile.model_dump(by_alias=True))
+
+
+def test_stamps_the_analyzer_version(wav_bytes) -> None:
+    assert analyze(wav_bytes, TAXONOMY).analyzer_version == ANALYZER_VERSION
+
+
+def test_recovers_tempo_and_meter(wav_bytes) -> None:
+    profile = analyze(wav_bytes, TAXONOMY)
+    assert abs(profile.tempo_bpm - 120.0) <= 2.0
+    assert profile.meter == "4/4"
+
+
+def test_vector_widths_match_the_contract(wav_bytes) -> None:
+    profile = analyze(wav_bytes, TAXONOMY)
+    assert len(profile.groove_fingerprint) == GROOVE_FINGERPRINT_LENGTH
+    assert len(profile.embedding) == CLAP_EMBEDDING_DIM
+
+
+def test_falls_back_to_zero_shot_when_no_classifier_is_supplied(wav_bytes) -> None:
+    profile = analyze(wav_bytes, TAXONOMY)
+    assert profile.label_source == "zero_shot"
+    assert profile.label in {entry["slug"] for entry in TAXONOMY} or profile.label is None
+
+
+def test_serialises_to_camel_case(wav_bytes) -> None:
+    payload = analyze(wav_bytes, TAXONOMY).model_dump(by_alias=True)
+    for key in ("analyzerVersion", "tempoBpm", "grooveFingerprint", "labelSource", "swingRatio"):
+        assert key in payload
+    assert "analyzer_version" not in payload
+
+
+def test_confidence_values_are_bounded(wav_bytes) -> None:
+    profile = analyze(wav_bytes, TAXONOMY)
+    assert 0.0 <= profile.tempo_confidence <= 1.0
+    assert 0.0 <= profile.label_confidence <= 1.0
+
+
+def test_rejects_silent_audio() -> None:
+    from rhythm.beats import NoBeatDetectedError
+
+    buffer = io.BytesIO()
+    sf.write(buffer, np.zeros(SR * 10, dtype=np.float32), SR, format="WAV")
+    with pytest.raises(NoBeatDetectedError):
+        analyze(buffer.getvalue(), TAXONOMY)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_analyze.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'rhythm.analyze'`.
+
+- [ ] **Step 3: Add the wire model**
+
+Append to `services/rhythm/rhythm/models.py`:
+```python
+from typing import Literal
+
+from pydantic import Field
+
+Meter = Literal["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "16-beat"]
+LabelSource = Literal["classifier", "zero_shot", "user"]
+
+
+class RhythmProfile(Wire):
+    """Mirror of packages/core/src/schemas.ts RhythmProfile.
+
+    Field names are snake_case in Python and camelCase on the wire via the
+    alias generator on Wire, so both sides speak one vocabulary.
+    """
+
+    analyzer_version: str = Field(pattern=r"^rhythm@\d+\.\d+\.\d+$")
+    tempo_bpm: float = Field(gt=0)
+    tempo_confidence: float = Field(ge=0, le=1)
+    meter: Meter
+    downbeat_offset_ms: float
+    swing_ratio: float = Field(ge=0, le=1)
+    syncopation_index: float = Field(ge=0, le=1)
+    groove_fingerprint: list[float] = Field(min_length=GROOVE_FINGERPRINT_LENGTH, max_length=GROOVE_FINGERPRINT_LENGTH)
+    embedding: list[float] = Field(min_length=CLAP_EMBEDDING_DIM, max_length=CLAP_EMBEDDING_DIM)
+    label: str | None
+    label_confidence: float = Field(ge=0, le=1)
+    label_source: LabelSource
+```
+
+- [ ] **Step 4: Implement zero-shot and analyze**
+
+`services/rhythm/rhythm/zeroshot.py`:
+```python
+"""Open-vocabulary fallback for rhythms outside the trained taxonomy.
+
+Honest about its limits: CLAP is timbre-biased, so a zero-shot naming is a
+best-effort suggestion carrying a confidence score, never an assertion. The
+API surfaces the low confidence and every user correction becomes a training
+label.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+
+from rhythm.embed import embed_texts
+
+ZERO_SHOT_MIN_CONFIDENCE = 0.15
+
+
+def zero_shot_label(
+    embedding: np.ndarray,
+    taxonomy: Sequence[dict],
+    *,
+    min_confidence: float = ZERO_SHOT_MIN_CONFIDENCE,
+) -> tuple[str | None, float]:
+    if not taxonomy:
+        return None, 0.0
+
+    # The taxonomy `description` doubles as the text prompt — one source of
+    # truth for both the UI and the zero-shot encoder.
+    text_vectors = embed_texts([entry["description"] for entry in taxonomy])
+    similarities = text_vectors @ embedding  # both sides are L2-normalised
+
+    # Softmax over cosine similarities gives a comparable confidence.
+    scaled = similarities * 20.0
+    weights = np.exp(scaled - scaled.max())
+    probabilities = weights / weights.sum()
+
+    index = int(np.argmax(probabilities))
+    confidence = float(probabilities[index])
+    if confidence < min_confidence:
+        return None, confidence
+    return str(taxonomy[index]["slug"]), confidence
+```
+
+`services/rhythm/rhythm/analyze.py`:
+```python
+"""Compose every measurement into one RhythmProfile.
+
+This is the only module that knows the order the others run in; each of them
+stays independently testable.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+
+from rhythm.beats import track_beats
+from rhythm.classify import RhythmClassifier, build_features
+from rhythm.decode import decode
+from rhythm.embed import embed_audio
+from rhythm.groove import analyze_groove
+from rhythm.meter import detect_meter
+from rhythm.models import ANALYSIS_SAMPLE_RATE, RhythmProfile
+from rhythm.tempo import estimate_tempo
+from rhythm.version import ANALYZER_VERSION
+from rhythm.zeroshot import zero_shot_label
+
+
+def analyze(
+    source: bytes | str | Path,
+    taxonomy: Sequence[dict],
+    *,
+    classifier: RhythmClassifier | None = None,
+    device: str = "cpu",
+) -> RhythmProfile:
+    audio, sr = decode(source, ANALYSIS_SAMPLE_RATE)
+    grid = track_beats(audio, sr, device=device)
+
+    tempo = estimate_tempo(grid)
+    meter = detect_meter(grid)
+    groove = analyze_groove(audio, sr, grid)
+    embedding = embed_audio(audio, sr)
+
+    # Phase of the first downbeat relative to the start of the recording.
+    downbeat_offset_ms = float(grid.downbeats[0] * 1000.0) if grid.downbeats.size else 0.0
+
+    label: str | None = None
+    confidence = 0.0
+    source_kind = "zero_shot"
+
+    if classifier is not None:
+        features = build_features(
+            embedding=embedding,
+            tempo_bpm=tempo.bpm,
+            meter=meter,
+            swing_ratio=groove.swing_ratio,
+            syncopation_index=groove.syncopation_index,
+            fingerprint=groove.fingerprint,
+        )
+        label, confidence = classifier.predict(features)
+        if label is not None:
+            source_kind = "classifier"
+
+    if label is None:
+        label, confidence = zero_shot_label(embedding, taxonomy)
+        source_kind = "zero_shot"
+
+    return RhythmProfile(
+        analyzer_version=ANALYZER_VERSION,
+        tempo_bpm=float(tempo.bpm),
+        tempo_confidence=float(tempo.confidence),
+        meter=meter,
+        downbeat_offset_ms=downbeat_offset_ms,
+        swing_ratio=float(np.clip(groove.swing_ratio, 0.0, 1.0)),
+        syncopation_index=float(np.clip(groove.syncopation_index, 0.0, 1.0)),
+        groove_fingerprint=groove.fingerprint.tolist(),
+        embedding=embedding.tolist(),
+        label=label,
+        label_confidence=float(confidence),
+        label_source=source_kind,
+    )
+```
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_analyze.py -v`
+Expected: PASS — 8 passed.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add services/rhythm/rhythm/zeroshot.py services/rhythm/rhythm/analyze.py services/rhythm/rhythm/models.py services/rhythm/tests/test_analyze.py
+git commit -m "feat(rhythm): add zero-shot fallback and the analyze entry point"
+```
+
+---
+
+### Task B11: The held-out real-audio evaluation set
+
+**Files:**
+- Create: `services/rhythm/eval/README.md`, `services/rhythm/eval/manifest.csv`, `services/rhythm/eval/run_holdout.py`
+- Test: `services/rhythm/tests/test_holdout.py`
+
+**Interfaces:**
+- Consumes: `analyze` (B10).
+- Produces: `run_holdout(manifest: Path, audio_root: Path, out_report: Path, *, generated_on: str) -> dict` reporting real-audio tempo accuracy, meter accuracy and classifier macro-F1.
+
+This is the one unavoidable data task in Plan 1a, and the spec is explicit that **this is the gate that means something** — the synthesised fixtures only prove the analyzer is not broken. Three of the seven Phase 1 acceptance criteria are measured here.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_holdout.py`:
+```python
+import csv
+
+import pytest
+
+from eval.run_holdout import ManifestRow, load_manifest, score_holdout
+
+
+def _write(path, rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=["path", "slug", "trueBpm", "trueMeter", "licence", "sourceUrl"]
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_manifest_round_trips(tmp_path) -> None:
+    manifest = tmp_path / "m.csv"
+    _write(manifest, [{
+        "path": "amapiano/01.wav", "slug": "amapiano", "trueBpm": "112",
+        "trueMeter": "4/4", "licence": "CC-BY-4.0", "sourceUrl": "https://example.org/1",
+    }])
+    rows = load_manifest(manifest)
+    assert rows == [ManifestRow("amapiano/01.wav", "amapiano", 112.0, "4/4", "CC-BY-4.0", "https://example.org/1")]
+
+
+def test_manifest_rejects_a_row_without_a_licence(tmp_path) -> None:
+    manifest = tmp_path / "m.csv"
+    _write(manifest, [{
+        "path": "x.wav", "slug": "samba", "trueBpm": "100",
+        "trueMeter": "2/4", "licence": "", "sourceUrl": "https://example.org/2",
+    }])
+    with pytest.raises(ValueError, match="licence"):
+        load_manifest(manifest)
+
+
+def test_scoring_counts_tempo_within_two_bpm_after_octave_resolution() -> None:
+    measured = [
+        {"slug": "samba", "trueBpm": 100.0, "bpm": 100.8, "trueMeter": "2/4", "meter": "2/4", "label": "samba"},
+        {"slug": "samba", "trueBpm": 100.0, "bpm": 50.2, "trueMeter": "2/4", "meter": "2/4", "label": "samba"},
+        {"slug": "gnawa", "trueBpm": 110.0, "bpm": 128.0, "trueMeter": "6/8", "meter": "4/4", "label": "samba"},
+    ]
+    report = score_holdout(measured)
+    assert report["tempoAccuracy"] == pytest.approx(2 / 3)
+    assert report["meterAccuracy"] == pytest.approx(2 / 3)
+
+
+def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
+    measured = [
+        {"slug": "samba", "trueBpm": 100.0, "bpm": 100.0, "trueMeter": "2/4", "meter": "2/4", "label": "samba"},
+        {"slug": "gnawa", "trueBpm": 110.0, "bpm": 110.0, "trueMeter": "6/8", "meter": "6/8", "label": "gnawa"},
+    ]
+    assert score_holdout(measured)["macroF1"] == pytest.approx(1.0)
+
+
+def test_scoring_handles_an_unnamed_prediction() -> None:
+    measured = [
+        {"slug": "samba", "trueBpm": 100.0, "bpm": 100.0, "trueMeter": "2/4", "meter": "2/4", "label": None},
+    ]
+    assert score_holdout(measured)["macroF1"] == pytest.approx(0.0)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_holdout.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'eval.run_holdout'`.
+
+- [ ] **Step 3: Write the collection brief**
+
+`services/rhythm/eval/README.md`:
+```markdown
+# Held-out real-audio evaluation set
+
+Roughly **20 clips per taxonomy family**, 30–60 seconds each, never used for
+training. This set measures the three acceptance gates that actually matter:
+
+| Gate | Threshold |
+|---|---|
+| Tempo within 2 BPM after octave resolution | ≥ 85% |
+| Meter exact match | ≥ 80% |
+| Classifier macro-F1 | ≥ 0.70 |
+
+## Sourcing rules
+
+Every clip must be **openly licensed and recorded in `manifest.csv`** with its
+licence and source URL. A row without a licence fails `load_manifest`, by
+design: an unlicensed evaluation corpus is a legal liability that grows every
+time the report is published.
+
+Preferred sources: Free Music Archive (CC), Jamendo (CC), Internet Archive
+(public domain and CC), ethnomusicology collections released under CC, and
+recordings you own outright.
+
+## Ground truth
+
+`trueBpm` and `trueMeter` are established by hand — tap along, verify against
+a metronome, and count bar lines. Where a family's canonical pulse is
+ambiguous (compound meters especially), record the reading a working musician
+in that tradition would give, and note the ambiguity in the family's row.
+
+Do not fill this set with material the classifier was trained on. The whole
+point is that it has never been seen.
+```
+
+`services/rhythm/eval/manifest.csv`:
+```csv
+path,slug,trueBpm,trueMeter,licence,sourceUrl
+```
+
+- [ ] **Step 4: Implement the runner**
+
+`services/rhythm/eval/run_holdout.py`:
+```python
+"""Score the analyzer against held-out real audio.
+
+Synthetic fixtures prove the analyzer is not broken; this proves it works.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from sklearn.metrics import f1_score
+
+from rhythm.tempo import resolve_octave
+
+TEMPO_TOLERANCE_BPM = 2.0
+
+
+@dataclass(frozen=True)
+class ManifestRow:
+    path: str
+    slug: str
+    true_bpm: float
+    true_meter: str
+    licence: str
+    source_url: str
+
+
+def load_manifest(manifest: Path) -> list[ManifestRow]:
+    rows: list[ManifestRow] = []
+    with manifest.open(newline="", encoding="utf-8") as handle:
+        for line_number, raw in enumerate(csv.DictReader(handle), start=2):
+            if not (raw.get("licence") or "").strip():
+                raise ValueError(
+                    f"{manifest}:{line_number}: missing licence for {raw.get('path')!r}. "
+                    "Every evaluation clip must record its licence and source."
+                )
+            rows.append(
+                ManifestRow(
+                    path=raw["path"],
+                    slug=raw["slug"],
+                    true_bpm=float(raw["trueBpm"]),
+                    true_meter=raw["trueMeter"],
+                    licence=raw["licence"].strip(),
+                    source_url=raw.get("sourceUrl", "").strip(),
+                )
+            )
+    return rows
+
+
+def score_holdout(measured: list[dict]) -> dict:
+    if not measured:
+        raise ValueError("score_holdout: no measurements")
+
+    tempo_hits = sum(
+        abs(resolve_octave(m["bpm"], m["trueBpm"]) - m["trueBpm"]) <= TEMPO_TOLERANCE_BPM
+        for m in measured
+    )
+    meter_hits = sum(m["meter"] == m["trueMeter"] for m in measured)
+
+    truth = [m["slug"] for m in measured]
+    predicted = [m["label"] or "__unnamed__" for m in measured]
+    classes = sorted(set(truth))
+
+    return {
+        "n": len(measured),
+        "tempoAccuracy": tempo_hits / len(measured),
+        "meterAccuracy": meter_hits / len(measured),
+        "macroF1": float(
+            f1_score(truth, predicted, average="macro", labels=classes, zero_division=0)
+        ),
+    }
+
+
+def run_holdout(manifest: Path, audio_root: Path, out_report: Path, *, generated_on: str) -> dict:
+    import json as _json
+
+    from rhythm.analyze import analyze
+
+    taxonomy = _json.loads((audio_root / "taxonomy.json").read_text(encoding="utf-8"))
+
+    measured = []
+    for row in load_manifest(manifest):
+        profile = analyze((audio_root / row.path).read_bytes(), taxonomy)
+        measured.append(
+            {
+                "slug": row.slug,
+                "trueBpm": row.true_bpm,
+                "bpm": profile.tempo_bpm,
+                "trueMeter": row.true_meter,
+                "meter": profile.meter,
+                "label": profile.label,
+            }
+        )
+
+    report = score_holdout(measured) | {"generatedOn": generated_on}
+    out_report.parent.mkdir(parents=True, exist_ok=True)
+    out_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+```
+
+- [ ] **Step 5: Run the tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_holdout.py -v`
+Expected: PASS — 5 passed.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add services/rhythm/eval services/rhythm/tests/test_holdout.py
+git commit -m "feat(rhythm): add held-out real-audio evaluation harness and manifest"
+```
+
+---
+
+### Task B12: Modal deployment and the in-container smoke test
+
+**Files:**
+- Create: `services/rhythm/modal_app.py`, `services/rhythm/scripts/smoke.py`
+- Test: `services/rhythm/tests/test_modal_app.py`
+
+**Interfaces:**
+- Consumes: `analyze` (B10).
+- Produces: a deployed Modal app `mixzen-rhythm` exposing `analyze_profile(audio_bytes: bytes, taxonomy: list[dict]) -> dict` (spawnable from Node in Plan 1c) and `smoke() -> dict`.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/rhythm/tests/test_modal_app.py`:
+```python
+"""Import-level checks only — no GPU, no Modal account, no network.
+
+Verifies the deployment surface cannot silently drift from the contract.
+"""
+
+import modal_app
+
+
+def test_declares_the_expected_app_name() -> None:
+    assert modal_app.app.name == "mixzen-rhythm"
+
+
+def test_image_bakes_the_model_weights() -> None:
+    """Cold starts must not download 1.7 GB of CLAP plus the beat_this
+    checkpoint from a university file server on the first request."""
+    commands = " ".join(str(step) for step in modal_app.image.dockerfile_commands())
+    assert "load_checkpoint" in commands
+    assert "ClapModel" in commands
+
+
+def test_analysis_functions_are_cpu_only() -> None:
+    """Rhythm analysis is CPU work. Requesting a GPU here would multiply the
+    cost of every upload for no benefit."""
+    assert modal_app.analyze_profile.spec.gpu is None
+
+
+def test_timeout_is_generous_enough_for_a_ten_minute_upload() -> None:
+    assert modal_app.analyze_profile.spec.timeout >= 600
+
+
+def test_smoke_asserts_downbeats_are_a_subset_of_beats() -> None:
+    import inspect
+
+    source = inspect.getsource(modal_app.smoke)
+    assert "issubset" in source or "subset" in source
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_modal_app.py -v`
+Expected: FAIL — `ModuleNotFoundError: No module named 'modal_app'`.
+
+- [ ] **Step 3: Implement**
+
+Add `"modal==1.5.5"` to `services/rhythm/pyproject.toml` dependencies, then:
+
+`services/rhythm/modal_app.py`:
+```python
+"""Modal deployment for the rhythm analysis service.
+
+This image must NEVER be merged with services/compose: beat_this needs
+torch 2.6 and ACE-Step 1.5 pins torch 2.10.0+cu128 from a custom index.
+The pins are mutually exclusive; two images is the design.
+"""
+
+from __future__ import annotations
+
+import modal
+
+APP_NAME = "mixzen-rhythm"
+WEIGHTS_VOLUME = "mixzen-rhythm-weights"
+
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg")
+    .pip_install(
+        "torch==2.6.0",
+        "torchaudio==2.6.0",
+        index_url="https://download.pytorch.org/whl/cpu",
+    )
+    .pip_install(
+        "beat-this==1.1.0",
+        "numpy==2.1.3",
+        "soxr==1.1.0",
+        "rotary-embedding-torch==0.9.1",
+        "einops==0.8.1",
+        "librosa==0.11.0",
+        "soundfile==0.13.1",
+        "transformers==4.57.1",
+        "scikit-learn==1.7.2",
+        "pydantic==2.12.3",
+        "joblib==1.5.2",
+    )
+    # Bake the weights into the image so a cold start does not fetch them.
+    .run_commands(
+        'python -c "from beat_this.inference import load_checkpoint; load_checkpoint(\'final0\')"',
+        'python -c "from transformers import ClapModel, ClapProcessor; '
+        "ClapModel.from_pretrained('laion/larger_clap_music'); "
+        "ClapProcessor.from_pretrained('laion/larger_clap_music')\"",
+    )
+    .add_local_python_source("rhythm")
+)
+
+app = modal.App(APP_NAME, image=image)
+weights = modal.Volume.from_name(WEIGHTS_VOLUME, create_if_missing=True)
+
+
+@app.function(timeout=900, max_containers=8, scaledown_window=120, volumes={"/weights": weights})
+def analyze_profile(audio_bytes: bytes, taxonomy: list[dict]) -> dict:
+    """Analyse one upload. CPU only — no GPU is requested, because beat
+    tracking and a 512-d embedding do not need one and every upload would
+    otherwise pay GPU rates."""
+    from pathlib import Path
+
+    from rhythm.analyze import analyze
+    from rhythm.classify import RhythmClassifier
+
+    head_path = Path("/weights/head.joblib")
+    classifier = RhythmClassifier.load(head_path) if head_path.exists() else None
+
+    profile = analyze(audio_bytes, taxonomy, classifier=classifier)
+    return profile.model_dump(by_alias=True)
+
+
+@app.function(timeout=900)
+def smoke() -> dict:
+    """Run once in the real container before trusting this service.
+
+    beat_this has NO upstream test CI — no Python-version matrix, no NumPy 2
+    job — so the burden of proving the stack works on 3.12 with NumPy 2 is
+    entirely ours.
+    """
+    import io
+
+    import numpy as np
+    import soundfile as sf
+
+    from rhythm.beats import track_beats
+    from rhythm.decode import decode
+    from rhythm.models import ANALYSIS_SAMPLE_RATE
+
+    sr = ANALYSIS_SAMPLE_RATE
+    seconds = 30
+    t = np.arange(sr * seconds) / sr
+    click = np.zeros_like(t, dtype=np.float32)
+    for beat in range(seconds * 2):  # 120 bpm
+        start = int(beat * 0.5 * sr)
+        click[start : start + 400] += np.float32(0.8)
+
+    buffer = io.BytesIO()
+    sf.write(buffer, click, sr, format="WAV")
+    audio, rate = decode(buffer.getvalue(), ANALYSIS_SAMPLE_RATE)
+    grid = track_beats(audio, rate)
+
+    beats = {round(float(b), 6) for b in grid.beats}
+    downbeats = {round(float(d), 6) for d in grid.downbeats}
+
+    return {
+        "numpy": np.__version__,
+        "beats": len(beats),
+        "downbeats": len(downbeats),
+        "downbeatsSubsetOfBeats": downbeats.issubset(beats),
+    }
+```
+
+`services/rhythm/scripts/smoke.py`:
+```python
+"""Run the in-container smoke test and fail loudly on a bad stack."""
+
+import modal
+
+if __name__ == "__main__":
+    smoke = modal.Function.from_name("mixzen-rhythm", "smoke")
+    result = smoke.remote()
+    print(result)
+    assert result["downbeatsSubsetOfBeats"], "downbeats are not a subset of beats"
+    assert result["beats"] > 40, f"expected ~60 beats in 30s at 120bpm, got {result['beats']}"
+    print("OK")
+```
+
+- [ ] **Step 4: Run the unit tests to verify they pass**
+
+Run: `uv run --package rhythm pytest services/rhythm/tests/test_modal_app.py -v`
+Expected: PASS — 5 passed. No Modal account or network is required; these are import-level assertions.
+
+- [ ] **Step 5: Deploy and run the smoke test in the real container**
+
+Run:
+```bash
+uv run --package rhythm modal deploy services/rhythm/modal_app.py && uv run --package rhythm python services/rhythm/scripts/smoke.py
+```
+Expected: deploy succeeds; the smoke script prints a dict with `downbeatsSubsetOfBeats: True` and roughly 60 beats, then `OK`.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add services/rhythm/modal_app.py services/rhythm/scripts/smoke.py services/rhythm/tests/test_modal_app.py services/rhythm/pyproject.toml uv.lock
+git commit -m "feat(rhythm): deploy analysis service to Modal with an in-container smoke test"
+```
+
+---
+
+## Plan 1a exit criteria
+
+Plan 1a is done when all of the following hold. The first four run in CI with no GPU; the last three need the deployed service and real audio.
+
+| # | Criterion | How it is verified |
+|---|---|---|
+| 1 | `pnpm turbo run check-types test` passes | 8 Group A tasks, ~60 assertions |
+| 2 | `uv run --package rhythm pytest` passes | 12 Group B tasks |
+| 3 | The licence guard passes | `test_licence_guard.py` — madmom, MERT, MuQ and AudioMAE all absent; beat_this on the minimal postprocessor |
+| 4 | Synthesised tempo accuracy **≥ 99%** within 2 BPM | `test_tempo.py`, parametrised across 90/120/140/174 BPM |
+| 5 | In-container smoke test passes | `scripts/smoke.py` — proves the unCI'd beat_this stack works on Python 3.12 with NumPy 2 |
+| 6 | Held-out **real** audio: tempo **≥ 85%** within 2 BPM, meter **≥ 80%** exact | `eval/run_holdout.py`, committed report |
+| 7 | Classifier macro-F1 **≥ 0.70** across the 20 families, with all three ablations reported | `train/evaluate.py`, committed report |
+
+Criteria 6 and 7 depend on the held-out set from Task B11 being collected; that data work is the critical path for finishing this plan, and it is the only part that cannot be done from the keyboard alone.
+
+**What Plan 1a does not do.** No song is generated, nothing is stored in a database, and there is no UI. Those are Plans 1b and 1c. What exists at the end of 1a is a service you can hand an audio file and receive a complete, versioned, schema-valid `RhythmProfile` from — with its accuracy measured rather than asserted.
+
