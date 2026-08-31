@@ -1044,6 +1044,18 @@ describe('buildIdempotencyKey', () => {
     expect(buildIdempotencyKey(reordered)).toBe(buildIdempotencyKey(base));
   });
 
+  it('ignores key order inside NESTED objects, not just at the top level', () => {
+    const a = { ...base, params: { opts: { b: 2, a: 1 }, list: [{ y: 2, x: 1 }] } };
+    const b = { ...base, params: { opts: { a: 1, b: 2 }, list: [{ x: 1, y: 2 }] } };
+    expect(buildIdempotencyKey(a)).toBe(buildIdempotencyKey(b));
+  });
+
+  it('still distinguishes different nested values', () => {
+    const a = { ...base, params: { opts: { a: 1 } } };
+    const b = { ...base, params: { opts: { a: 2 } } };
+    expect(buildIdempotencyKey(a)).not.toBe(buildIdempotencyKey(b));
+  });
+
   it('changes when any parameter changes', () => {
     const changed = { ...base, params: { ...base.params, durationSec: 61 } };
     expect(buildIdempotencyKey(changed)).not.toBe(buildIdempotencyKey(base));
@@ -1243,7 +1255,17 @@ export function validateComposeRequest(
   raw: unknown,
   selectable: readonly string[],
 ): ComposeRequest {
-  const parsed = ComposeRequest.parse(raw);
+  // Wrapped so this function has ONE error type. Letting Zod's native error
+  // escape means Plan 1c's route handler, which catches ValidationError to
+  // return a 400, would turn a bad durationSec into a 500 instead.
+  let parsed: ComposeRequest;
+  try {
+    parsed = ComposeRequest.parse(raw);
+  } catch (cause) {
+    throw new ValidationError(
+      `malformed compose request: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
 
   if (!selectable.includes(parsed.language)) {
     throw new ValidationError(
