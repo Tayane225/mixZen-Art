@@ -33,30 +33,47 @@ def test_a_140_bpm_track_is_not_reported_as_70() -> None:
     )
 
 
-def test_a_spurious_beat_does_not_inflate_the_tempo() -> None:
-    """A false-positive detection splits one true period into two short gaps.
-    Flooring those to a full period each would count one period as two and
-    read the tempo high - measured at +2.55bpm, outside the 2bpm gate.
+@pytest.mark.parametrize(
+    ("label", "extra"),
+    [
+        pytest.param("midpoint", [10.25, 14.75, 20.25], id="spurious-at-midpoint"),
+        pytest.param("off-centre", [10.3, 14.8, 20.3], id="spurious-off-centre"),
+        pytest.param("near-beat", [10.15, 14.85], id="spurious-near-beat"),
+    ],
+)
+def test_spurious_beats_do_not_inflate_the_tempo(label: str, extra: list[float]) -> None:
+    """Off-centre spurious beats are the hard case: a gap of 0.6 periods rounds
+    to 1 and would be counted as a whole period, reading +3.14bpm. Only a
+    closeness-to-integer test rejects it.
     """
     clean = np.arange(48) * 0.5  # exactly 120 bpm
-    with_spurious = np.sort(np.append(clean, 10.25))
-    grid = BeatGrid(beats=with_spurious, downbeats=with_spurious[::4])
+    beats = np.sort(np.append(clean, extra))
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
 
     estimate = estimate_tempo(grid)
 
     assert abs(estimate.bpm - 120.0) <= 2.0, (
-        f"one spurious beat moved the tempo to {estimate.bpm:.2f}, "
-        "outside the 2bpm gate"
+        f"{label} spurious beats moved the tempo to {estimate.bpm:.2f}, outside the 2bpm gate"
     )
 
 
-def test_a_dropped_beat_does_not_deflate_the_tempo() -> None:
+@pytest.mark.parametrize(
+    "drop_indices",
+    [
+        pytest.param([20], id="dropped-beat"),
+        pytest.param([10, 20, 30], id="dropped-beat-x3"),
+    ],
+)
+def test_dropped_beats_do_not_deflate_the_tempo(drop_indices: list[int]) -> None:
     clean = np.arange(48) * 0.5
-    with_gap = np.delete(clean, 20)
-    grid = BeatGrid(beats=with_gap, downbeats=with_gap[::4])
+    with_gaps = np.delete(clean, drop_indices)
+    grid = BeatGrid(beats=with_gaps, downbeats=with_gaps[::4])
 
-    assert abs(estimate_tempo(grid).bpm - 120.0) <= 2.0, (
-        "a dropped beat moved the tempo outside the 2bpm gate"
+    estimate_bpm = estimate_tempo(grid).bpm
+
+    assert abs(estimate_bpm - 120.0) <= 2.0, (
+        f"dropping beats at {drop_indices} moved the tempo to {estimate_bpm:.2f}, "
+        "outside the 2bpm gate"
     )
 
 

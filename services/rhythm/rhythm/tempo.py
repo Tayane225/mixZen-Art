@@ -32,14 +32,19 @@ def estimate_tempo(grid: BeatGrid) -> TempoEstimate:
     if seed <= 0:
         raise ValueError("estimate_tempo: non-positive median beat interval")
 
-    # Count how many beat-periods each gap spans. Gaps that round to zero are
-    # spurious detections splitting one true period in two - DISCARD them
-    # rather than flooring to 1, which would count one real period as two and
-    # bias the tempo upward (measured: +2.55bpm from a single spurious beat,
-    # outside the 2bpm gate). Dropped beats give gaps rounding to 2 and are
-    # counted correctly.
-    steps = np.round(gaps / seed)
-    usable = steps >= 1
+    # A gap must be close to an integer number of periods to be trusted. A
+    # spurious detection leaves fractional gaps (0.6 and 0.4 of a period for a
+    # beat at 0.3); rounding alone keeps the 0.6 side and counts it as a whole
+    # period, reading +3.14bpm. Genuine beats, including after a dropped one,
+    # sit within a few percent of an integer multiple.
+    ratio = gaps / seed
+    steps = np.round(ratio)
+    usable = (steps >= 1) & (np.abs(ratio - steps) <= 0.25)
+    if not bool(usable.any()):
+        # Degenerate grid: fall back to whatever spans at least one period
+        # rather than raising, so a noisy input still yields an estimate whose
+        # low confidence the caller can act on.
+        usable = steps >= 1
     if not bool(usable.any()):
         raise ValueError("estimate_tempo: no usable beat intervals")
     period = float(gaps[usable].sum() / float(steps[usable].sum()))
