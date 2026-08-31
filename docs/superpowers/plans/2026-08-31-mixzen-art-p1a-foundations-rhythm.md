@@ -489,6 +489,12 @@ describe('resolveTempoOctave', () => {
     expect(resolveTempoOctave(396, 132)).toBe(132);
   });
 
+  it('uses log-space distance, not linear: 95 against 140 resolves upward to 190', () => {
+    // Linear distance would pick 95 (|95-140|=45 beats |190-140|=50).
+    // Log space correctly prefers the octave: |log2(190/140)| < |log2(95/140)|.
+    expect(resolveTempoOctave(95, 140)).toBeCloseTo(190, 10);
+  });
+
   it('prefers the nearer of two plausible octaves', () => {
     // 100 vs reference 96: leaving it alone (ratio 1.04) beats halving (ratio 0.52)
     expect(resolveTempoOctave(100, 96)).toBe(100);
@@ -2200,6 +2206,17 @@ def test_resolve_octave_matches_the_typescript_contract() -> None:
     assert resolve_octave(44.0, 132.0) == pytest.approx(132.0)
     assert resolve_octave(396.0, 132.0) == pytest.approx(132.0)
     assert resolve_octave(100.0, 96.0) == pytest.approx(100.0)
+
+
+def test_resolve_octave_uses_log_space_not_linear() -> None:
+    """The discriminating case: linear distance would pick 95
+    (|95-140|=45 < |190-140|=50), log space correctly picks 190.
+
+    Every other case above resolves identically under either metric, so
+    without this one a regression to linear distance would pass silently —
+    and this function gates whether a generated song may ship.
+    """
+    assert resolve_octave(95.0, 140.0) == pytest.approx(190.0)
 
 
 def test_resolve_octave_rejects_a_non_positive_reference() -> None:
