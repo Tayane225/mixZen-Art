@@ -32,14 +32,17 @@ def estimate_tempo(grid: BeatGrid) -> TempoEstimate:
     if seed <= 0:
         raise ValueError("estimate_tempo: non-positive median beat interval")
 
-    # Count how many beat-periods each gap spans - 1 normally, 2 where the
-    # tracker dropped a beat - then divide the FULL span by that total.
-    # 60/median(gaps) instead inherits beat_this's ~20ms frame quantisation on
-    # EVERY interval: at 140bpm the true 0.42857s period snaps to 0.42s, a
-    # 2.9bpm error with no bug anywhere. Spreading the same quantisation across
-    # the whole grid reduces it to hundredths of a bpm.
-    steps = np.maximum(np.round(gaps / seed), 1.0)
-    period = float((beats[-1] - beats[0]) / float(steps.sum()))
+    # Count how many beat-periods each gap spans. Gaps that round to zero are
+    # spurious detections splitting one true period in two - DISCARD them
+    # rather than flooring to 1, which would count one real period as two and
+    # bias the tempo upward (measured: +2.55bpm from a single spurious beat,
+    # outside the 2bpm gate). Dropped beats give gaps rounding to 2 and are
+    # counted correctly.
+    steps = np.round(gaps / seed)
+    usable = steps >= 1
+    if not bool(usable.any()):
+        raise ValueError("estimate_tempo: no usable beat intervals")
+    period = float(gaps[usable].sum() / float(steps[usable].sum()))
     bpm = 60.0 / period
 
     # Confidence still comes from interval regularity, which is what actually

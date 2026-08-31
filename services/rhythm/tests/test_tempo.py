@@ -33,6 +33,33 @@ def test_a_140_bpm_track_is_not_reported_as_70() -> None:
     )
 
 
+def test_a_spurious_beat_does_not_inflate_the_tempo() -> None:
+    """A false-positive detection splits one true period into two short gaps.
+    Flooring those to a full period each would count one period as two and
+    read the tempo high - measured at +2.55bpm, outside the 2bpm gate.
+    """
+    clean = np.arange(48) * 0.5  # exactly 120 bpm
+    with_spurious = np.sort(np.append(clean, 10.25))
+    grid = BeatGrid(beats=with_spurious, downbeats=with_spurious[::4])
+
+    estimate = estimate_tempo(grid)
+
+    assert abs(estimate.bpm - 120.0) <= 2.0, (
+        f"one spurious beat moved the tempo to {estimate.bpm:.2f}, "
+        "outside the 2bpm gate"
+    )
+
+
+def test_a_dropped_beat_does_not_deflate_the_tempo() -> None:
+    clean = np.arange(48) * 0.5
+    with_gap = np.delete(clean, 20)
+    grid = BeatGrid(beats=with_gap, downbeats=with_gap[::4])
+
+    assert abs(estimate_tempo(grid).bpm - 120.0) <= 2.0, (
+        "a dropped beat moved the tempo outside the 2bpm gate"
+    )
+
+
 def test_confidence_is_high_for_a_perfectly_regular_grid() -> None:
     grid = BeatGrid(beats=np.arange(32) * 0.5, downbeats=np.arange(8) * 2.0)
     confidence = estimate_tempo(grid).confidence
