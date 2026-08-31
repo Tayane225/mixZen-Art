@@ -25,7 +25,11 @@ def test_beat_this_postprocessor_is_the_minimal_one() -> None:
     from beat_this.inference import Audio2Beats
 
     a2b = Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)
-    assert a2b.frames2beats.type == "minimal"
+    assert a2b.frames2beats.type == "minimal", (
+        f"beat_this postprocessor is {a2b.frames2beats.type!r}, expected 'minimal'. "
+        "The DBN postprocessor pulls in madmom, whose model files are CC BY-NC-SA "
+        "and cannot ship in a product that resells generated audio."
+    )
 
 
 def test_analyzer_version_is_well_formed() -> None:
@@ -33,4 +37,8 @@ def test_analyzer_version_is_well_formed() -> None:
 
     from rhythm.version import ANALYZER_VERSION
 
-    assert re.fullmatch(r"rhythm@\d+\.\d+\.\d+", ANALYZER_VERSION)
+    assert re.fullmatch(r"rhythm@\d+\.\d+\.\d+", ANALYZER_VERSION), (
+        f"ANALYZER_VERSION is {ANALYZER_VERSION!r}, expected rhythm@MAJOR.MINOR.PATCH. "
+        "It is written to every RhythmProfile; a malformed value makes eval-harness "
+        "regressions unattributable to a model version."
+    )
