@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "topo": { "dependsOn": ["^topo"] },
+    "check-types": { "dependsOn": ["topo"] },
+    "lint": { "dependsOn": ["topo"] },
+    "test": { "dependsOn": ["topo"], "outputs": ["coverage/**"] },
+    "schema:emit": { "outputs": ["schema/**"] }
+  }
+}

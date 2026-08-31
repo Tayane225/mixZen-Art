@@ -1,0 +1,19 @@
+{
+  "name": "@repo/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./*": "./src/*" },
+  "imports": { "#*": "./src/*" },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "schema:emit": "tsx scripts/emit-schema.ts"
+  },
+  "dependencies": { "zod": "4.5.4" },
+  "devDependencies": {
+    "typescript": "5.9.2",
+    "vitest": "4.1.11",
+    "tsx": "4.20.3"
+  }
+}
