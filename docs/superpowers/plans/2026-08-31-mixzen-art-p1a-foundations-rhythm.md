@@ -729,6 +729,14 @@ export interface RhythmMeasurement {
   grooveFingerprint: readonly number[];
 }
 
+/**
+ * The COMPUTED comparison. Deliberately narrower than `ScorecardSchema` in
+ * `#schemas.ts`, which additionally carries `analyzerVersion`: this function
+ * compares two measurements and has no way to know which analyzer produced
+ * them, so the caller stamps the version when persisting. Do not "reconcile"
+ * the two shapes by adding a version parameter here — the divergence is the
+ * point.
+ */
 export interface Scorecard {
   /** Signed: actual minus target, after octave resolution. Gated on magnitude. */
   tempoDeltaBpm: number;
@@ -920,6 +928,12 @@ export const RhythmProfile = z.object({
   syncopationIndex: z.number().min(0).max(1),
   grooveFingerprint: z.array(z.number()).length(GROOVE_FINGERPRINT_LENGTH),
   embedding: z.array(z.number()).length(CLAP_EMBEDDING_DIM),
+  /** Null when no naming cleared its confidence threshold. labelConfidence is
+   *  still populated in that case — it records the rejected best guess, which
+   *  both the eval harness and the user-correction flywheel consume. Do NOT
+   *  add a refinement forcing confidence to zero when label is null: the
+   *  classifier and the zero-shot fallback each return (None, confidence)
+   *  below threshold, and that score is the information being kept. */
   label: z.string().nullable(),
   labelConfidence: z.number().min(0).max(1),
   labelSource: LabelSource,
@@ -927,15 +941,29 @@ export const RhythmProfile = z.object({
 export type RhythmProfile = z.infer<typeof RhythmProfile>;
 
 export const ScorecardSchema = z.object({
+  /** Which analyzer produced the two measurements this compares. Stamped by
+   *  the caller when persisting; evaluateScorecard computes only the
+   *  comparison fields below. The generated song's own profile is never
+   *  persisted, so without this the scorecard's attribution is lost — and
+   *  the scorecard is exactly what the eval harness reads to judge whether
+   *  a new model version helped. */
+  analyzerVersion: z.string().regex(/^rhythm@\d+\.\d+\.\d+$/),
   tempoDeltaBpm: z.number(),
   downbeatPhaseMs: z.number().min(0),
   meterMatch: z.boolean(),
   grooveCosine: z.number().min(-1).max(1),
   passed: z.boolean(),
 });
+/** The PERSISTED shape. Named distinctly from `Scorecard` in `#scorecard.ts`,
+ *  which is the computed comparison without the version stamp — the barrel in
+ *  Task A8 re-exports both, so one name for two shapes would be an ambiguous
+ *  re-export as well as a lie about which layer you are holding. */
+export type PersistedScorecard = z.infer<typeof ScorecardSchema>;
 
 export const JobType = z.enum(['analyze', 'compose']);
+export type JobType = z.infer<typeof JobType>;
 export const JobStatus = z.enum(['queued', 'running', 'succeeded', 'failed']);
+export type JobStatus = z.infer<typeof JobStatus>;
 export const JobErrorCode = z.enum([
   'unsupported_codec',
   'too_long',
