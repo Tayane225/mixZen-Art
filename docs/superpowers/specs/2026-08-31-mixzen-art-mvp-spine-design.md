@@ -1,8 +1,30 @@
 # mixZen Art — Phase 1: MVP Spine (Rhythm → Song → Player)
 
 **Date:** 2026-08-31
+**Revision:** 1.1 — corrected against implementation research
 **Status:** Approved design, ready for implementation planning
 **Scope:** Phase 1 of 6. This document specifies only the MVP spine.
+
+---
+
+## 0. Revision 1.1 — what implementation research changed
+
+Revision 1.0 was approved on reasonable but partly incorrect assumptions.
+Verification against primary sources overturned four of them, two on legal
+rather than technical grounds. The corrections are folded into the sections
+below; they are recorded here so the change is auditable.
+
+| # | Rev 1.0 said | Reality | Consequence |
+|---|---|---|---|
+| 1 | Beat tracking via **madmom** | madmom's *model files* are **CC BY-NC-SA 4.0 — non-commercial**, and it has been abandoned since 2018 (Cython build fails on modern NumPy, classifiers stop at Python 3.7) | **Legally unusable** in a product with a marketplace, independent of the build problems. Replaced with **beat_this** (CPJKU), MIT for *both* code and weights, pure-Python wheel, and it genuinely produces downbeats |
+| 2 | **ACE-Step v1**, Apache-2.0, 3.5 B, ~19 languages | v1 is **frozen** (last push 2026-02-15). **ACE-Step 1.5** is the active line: MIT code *and* weights, 2 B/4 B, **50 languages**, and Modal publishes an official 1.5 example | Target 1.5. Different API, different parameter names, better licence, ~2.6× the language coverage |
+| 3 | Generation conditioned via `ref_audio_strength`, raised on failure | In **v1** that parameter silently truncates the diffusion schedule — `infer_steps = int((1 − strength) × infer_step)`. At strength 0.85 only 9 of 60 steps run; at 1.0, zero | Rev 1.0's retry policy would have degraded quality precisely when it tried to improve fidelity. v1.5 uses different parameters; the coupling must be **measured, not assumed** (Task group C) |
+| 4 | Every music-audio embedding model was available | **MERT, MuQ and AudioMAE are all CC-BY-NC** — non-commercial. AudioMAE is archived | CLAP is the *only* commercially usable option. Confirms rev 1.0's design of leaning on hand-crafted rhythm features, since CLAP is timbre-biased |
+
+Two further corrections, lower impact but load-bearing for the plan:
+**Python 3.12**, not 3.11 (NumPy ≥ 2.5 requires 3.12, and ACE-Step 1.5 declares
+`>=3.11,<3.13`), and **Next.js 16**, not 15 — which renames `middleware.ts` to
+`proxy.ts` and changes the auth wiring accordingly.
 
 ---
 
@@ -63,9 +85,10 @@ workaround — it keeps the ML services decoupled from the start.
 
 | Decision | Choice | Rationale |
 |---|---|---|
-| Generation backend | **ACE-Step, self-hosted** | Apache-2.0, roughly 3.5 B parameters, sings in about 19 languages, seconds per minute of audio on one GPU, officially supports LoRA. Commercial resale is permitted, which the Phase 4 marketplace requires. |
-| GPU compute | **Modal (serverless)** | Scale-to-zero: no idle cost pre-revenue. Python-native deploys, persistent volumes for weights, runs both training jobs and the inference endpoint. |
-| Clients and server | **Turborepo: Next.js web, Expo mobile, TypeScript API** | One language across client and server; Python confined to ML services. Next.js gives the marketplace real SEO. |
+| Generation backend | **ACE-Step 1.5, self-hosted** | **MIT for both code and weights**, ungated, no acceptable-use addendum — so resale of outputs in the Phase 4 marketplace is permitted. 2 B/4 B DiT with a Qwen3-derived planner, **50 vocal languages**, turbo variant runs 8 diffusion steps. Modal publishes an official 1.5 example, which removes most deployment risk. |
+| GPU compute | **Modal (serverless)** | Scale-to-zero: no idle cost pre-revenue. Python-native deploys, persistent volumes for weights, runs both training jobs and the inference endpoint. Modal also ships an **official Node/TypeScript SDK** (`modal` on npm, Node 22+), so the Next.js server spawns GPU jobs directly with no HTTP shim. |
+| Clients and server | **Turborepo: Next.js 16 web, Expo mobile, TypeScript API** | One language across client and server; Python confined to ML services. Next.js gives the marketplace real SEO. |
+| Python runtime | **Python 3.12** | NumPy ≥ 2.5 requires 3.12; ACE-Step 1.5 declares `>=3.11,<3.13`. 3.12 is the only version satisfying both. |
 | Rhythm recognition | **Hybrid: DSP measurement, seed classifier, zero-shot fallback** | Measurement works on any audio without labels; naming is best-effort with a confidence score. Honest coverage of "any rhythm." |
 | Rhythm conditioning | **Closed loop: tags plus audio2audio, then verify and retry** | ACE-Step accepts no beat grid. Verification converts a probabilistic model into a system with a quality floor. |
 | Build context | **Solo developer, heading toward launch** | Managed services over self-hosted infrastructure; tests on logic that matters; clean seams for later phases. |
@@ -146,7 +169,7 @@ always succeeds; only naming is uncertain, and its uncertainty is reported.
 ```
 audio ──▶ decode / resample 44.1 kHz mono
        ──▶ HPSS percussive stem              isolate groove from harmony
-       ──▶ madmom RNN + DBN downbeat tracker → beats, downbeats
+       ──▶ beat_this File2Beats (dbn=False)  → beats, downbeats
        ──▶ inter-beat intervals              → tempo, octave-error resolution
        ──▶ downbeat spacing                  → meter
        ──▶ onset envelope folded on grid     → groove fingerprint, 48 ticks/beat
@@ -160,17 +183,45 @@ audio ──▶ decode / resample 44.1 kHz mono
                                                           plus low-confidence flag
 ```
 
+### 4.0 Two hard constraints on this pipeline
+
+**`dbn=False` is mandatory, not a preference.** beat_this offers an optional DBN
+post-processor that routes through madmom — which would reintroduce exactly the
+non-commercial model weights this design exists to avoid. The MIT guarantee
+holds only on the default minimal post-processor. A CI check must assert madmom
+is absent from the image.
+
+**CLAP embeddings are non-deterministic above 10 seconds.** `ClapProcessor`
+returns a *different* embedding for the same file on repeated calls once the
+clip exceeds the model's 10-second window. Left unhandled this silently poisons
+both training and cached lookups. The service must therefore chunk
+deterministically — fixed 10-second windows at fixed offsets, mean-pooled — and
+a unit test must assert byte-identical embeddings across two calls on the same
+input.
+
 ### 4.1 The classifier
 
 A two-layer MLP over the CLAP embedding **concatenated with the hand-crafted
 rhythm features** (tempo, meter, syncopation index, swing ratio, onset
 histogram).
 
-That concatenation is load-bearing. CLAP alone is timbre-biased and confuses
-rhythms sharing instrumentation; the hand-crafted features encode what actually
-distinguishes one rhythm from another. Training runs on **precomputed
-embeddings**, so it completes in minutes on CPU and can be rerun whenever labels
-accumulate.
+That concatenation is load-bearing, and research strengthened the case: CLAP is
+explicitly timbre- and semantics-biased, and is the *wrong* tool for
+distinguishing rhythmic style on its own. No commercially licensed embedding
+model is good at rhythm — the music-native alternatives (MERT, MuQ, AudioMAE)
+are all non-commercial. So the hand-crafted features are not a refinement, they
+are the part expected to carry the signal, and the eval harness must report
+three ablations — features only, CLAP only, concatenated — so the contribution
+is measured rather than assumed.
+
+Model and checkpoint: HuggingFace `transformers` `ClapModel` with
+**`laion/larger_clap_music`** (Apache-2.0, music-trained). Embeddings are 512-d
+and arrive already L2-normalised at `.pooler_output`. Note two API traps: the
+processor kwarg is `audio=`, not the `audios=` shown in stale model cards, and
+`get_audio_features()` now returns an output object rather than a bare tensor.
+
+Training runs on **precomputed embeddings**, so it completes in minutes on CPU
+and can be rerun whenever labels accumulate.
 
 Meters supported by the tracker: 4/4, 3/4, 2/4, 6/8, 12/8, 5/4, 7/8, 9/8
 additive, and 16-beat cycles.
@@ -212,25 +263,44 @@ RhythmProfile? + prompt? + lyrics? + title? + language + durationSec
    ├─ 2. lyrics             user-supplied verbatim, OR generated in the target
    │                        language with [verse]/[chorus] section tags and
    │                        syllable counts fitted to the meter
-   ├─ 3. generate           ACE-Step with tags and lyrics; when a rhythm was
-   │                        uploaded, audio2audio with the reference and a
-   │                        blend ratio starting at 0.5
+   ├─ 3. generate           ACE-Step 1.5 generate_music() with caption + lyrics;
+   │                        when a rhythm was uploaded, task_type="text2music"
+   │                        with reference_audio and audio_cover_strength
    ├─ 4. VERIFY  ◀── re-run services/rhythm on the GENERATED OUTPUT
    │                 tempo within 2 BPM · downbeat phase within 30 ms
    │                 meter matches · groove cosine at or above 0.80
    │
    ├─ pass → accept, persist scorecard
-   └─ fail → raise blend toward the reference by 0.15 (capped at 0.85),
+   └─ fail → raise audio_cover_strength by 0.15 (capped at 0.85),
              reseed, retry (maximum 3 attempts)
              → return the best candidate together with its scores
 ```
 
-The groove-cosine floor of 0.80 and the blend step of 0.15 are **starting
-values, calibrated by the eval harness** during implementation: the harness
-sweeps both and the values that maximise pass-rate without over-copying the
-reference become the shipped defaults. Raising the blend on failure is the
-correct direction because rhythmic drift means the model is leaning too heavily
-on its text conditioning and not enough on the reference audio.
+**`text2music` with `reference_audio`, not `task_type="cover"`.** ACE-Step 1.5
+skips the LM planner entirely for `cover`, `repaint` and `extract`, discarding
+exactly the caption-planning that turns a rhythm profile into good musical
+direction. Reference conditioning under `text2music` keeps both.
+
+**The blend parameters are starting values to be measured, not trusted.** In
+ACE-Step v1 the equivalent parameter had a hidden coupling — it truncated the
+diffusion schedule, so raising it toward the reference *cut inference steps*,
+degrading quality precisely when the loop was trying to improve fidelity.
+Whether 1.5's `audio_cover_strength` and `cover_noise_strength` carry the same
+coupling is **not documented and must be established empirically** before the
+retry policy is trusted. Task group C begins with that calibration sweep; if the
+coupling exists, the retry compensates by scaling `inference_steps` to hold the
+effective step count constant.
+
+The groove-cosine floor of 0.80 and the step of 0.15 are likewise calibrated by
+the eval harness. Raising the blend on failure is the right *direction* —
+rhythmic drift means the model is leaning on text conditioning over the
+reference audio — but the magnitude is an empirical question.
+
+**Seed reproducibility is not guaranteed.** ACE-Step 1.5 has an open upstream
+fix for same-seed generations diverging. Until it lands on the pinned commit, no
+UI may promise "regenerate exactly this take from its seed"; the stored seed is
+recorded for provenance, and reproducibility is verified empirically in Task
+group C rather than assumed.
 
 Step 4 is the thesis of the product. A diffusion model cannot be made
 deterministic, but output that misses its target can be refused. When no attempt
@@ -248,12 +318,14 @@ requests providing none are rejected at validation.
 verification loop has too few downbeats to score reliably; above 240 seconds
 GPU cost and coherence both degrade.
 
-**Languages:** Phase 1 ships exactly the languages the base model sings
-natively. The authoritative list is read from the ACE-Step model card at
-implementation time and encoded once in `packages/core` as the single source of
-truth for the UI selector, the lyric generator and request validation. A request
-naming an unsupported language is rejected at validation rather than silently
-falling back to English. Deepening quality within those languages is Phase 2.
+**Languages:** ACE-Step 1.5 accepts **50 language codes** via `vocal_language`,
+enumerated verbatim in its `acestep/constants.py` as `VALID_LANGUAGES`. That
+list is transcribed once into `packages/core` as the single source of truth for
+the UI selector, the lyric generator and request validation, and a contract test
+asserts it still matches the pinned upstream commit. A request naming an
+unsupported language is rejected at validation rather than silently coerced to
+English — which is what the model itself does, and is precisely the silent
+failure to avoid. Deepening quality within those languages is Phase 2.
 
 ---
 
@@ -401,3 +473,9 @@ Vercel free tiers cover early development.
 | Held-out real-audio labels must be sourced for the eval set | Small set, roughly 20 clips per family, sourced from openly licensed corpora; this is the one unavoidable data task in Phase 1 |
 | Modal cold starts may exceed the 3-minute gate | Model weights on a persistent volume; measure early, and keep a warm-pool setting available as a paid fallback |
 | Zero-shot naming may be confidently wrong | Low-confidence flag surfaced in the UI, and every correction feeds `rhythm_labels` |
+| **Torch version conflict between the two ML services.** beat_this wants torch ~2.6; ACE-Step 1.5 pins `torch==2.10.0+cu128` from a custom index | The services must **never share a Modal image**. Two images, two pins, enforced by a CI check that fails if either lockfile references the other's torch version. This is why `services/rhythm` and `services/compose` are separate deployables |
+| `audio_cover_strength` may truncate the diffusion schedule as its v1 analogue did, so the retry loop degrades what it tries to fix | Calibration sweep is the *first* task in group C, before any retry logic is written. If the coupling exists, `inference_steps` is scaled to hold effective steps constant |
+| Same-seed generations may not reproduce (open upstream fix) | No UI promise of exact regeneration; seed stored for provenance only; verified empirically on the pinned commit |
+| CLAP embeddings non-deterministic above 10 s, silently corrupting training data and caches | Deterministic fixed-window chunking with mean pooling, plus a unit test asserting identical embeddings across repeated calls |
+| beat_this has **no upstream test CI** — no Python-version matrix, no NumPy 2 job | Pin every transitive dependency explicitly, and gate on an in-container smoke test processing one real track and asserting `downbeats ⊆ beats` before building on it |
+| Turbo variant ignores `guidance_scale` and runs 8 steps; base/sft support CFG at ~50 steps | Variant choice is a calibrated decision in group C, not a default. The chosen variant is recorded in `modelVersion` |
