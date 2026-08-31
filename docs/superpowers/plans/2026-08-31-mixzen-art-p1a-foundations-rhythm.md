@@ -65,7 +65,8 @@ Every task's requirements implicitly include this section. Values are copied ver
 
 **Testing**
 - TDD throughout: the failing test precedes the implementation, always.
-- **Every task's GREEN step runs `pnpm turbo run check-types` as well as its test command.** Vitest transpiles rather than type-checks, so a suite can be fully green while `tsc` is red — which is exactly what happened between Tasks A3 and A5 before it was caught. The type gate is not optional and is not implied by a passing suite.
+- **Every task's GREEN step runs its type gate as well as its test command.** Group A: `pnpm turbo run check-types`. Group B: `ruff check` and `mypy`, both from `services/rhythm`. Vitest transpiles rather than type-checks and pytest does not type-check at all, so a suite can be fully green while the type gate is red — which is exactly what happened between Tasks A3 and A5 before it was caught. The gate is not optional and is not implied by a passing suite.
+- **Python is linted and type-checked, not merely tested.** Python has no compiler, so without ruff and mypy the Group B half would have no equivalent of the gate that caught the TypeScript defect. Both are configured in Task B1 and must stay green for every task after it.
 - **No GPU in CI.** Synthesised ground truth — programmatic click tracks at known BPM, meter and swing — is the analyzer's test oracle, because its labels are correct by construction and carry no rights encumbrance.
 
 **Known upstream hazards defended against in this plan**
@@ -1733,7 +1734,11 @@ def test_beat_this_postprocessor_is_the_minimal_one() -> None:
     from beat_this.inference import Audio2Beats
 
     a2b = Audio2Beats(checkpoint_path="final0", device="cpu", dbn=False)
-    assert a2b.frames2beats.postprocessor.type == "minimal"
+    assert a2b.frames2beats.type == "minimal", (
+        f"beat_this postprocessor is {a2b.frames2beats.type!r}, expected 'minimal'. "
+        "The DBN postprocessor pulls in madmom, whose model files are CC BY-NC-SA "
+        "and cannot ship in a product that resells generated audio."
+    )
 
 
 def test_analyzer_version_is_well_formed() -> None:
@@ -1741,8 +1746,14 @@ def test_analyzer_version_is_well_formed() -> None:
 
     from rhythm.version import ANALYZER_VERSION
 
-    assert re.fullmatch(r"rhythm@\d+\.\d+\.\d+", ANALYZER_VERSION)
+    assert re.fullmatch(r"rhythm@\d+\.\d+\.\d+", ANALYZER_VERSION), (
+        f"ANALYZER_VERSION is {ANALYZER_VERSION!r}, expected rhythm@MAJOR.MINOR.PATCH. "
+        "It is written to every RhythmProfile; a malformed value makes eval-harness "
+        "regressions unattributable to a model version."
+    )
 ```
+
+> The postprocessor path is `a2b.frames2beats.type` — `frames2beats` **is** the `Postprocessor` instance, not a wrapper holding one. An earlier draft of this plan had an extra `.postprocessor` hop that does not exist.
 
 - [ ] **Step 2: Run it to verify it fails**
 
@@ -1785,11 +1796,47 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest==9.1.1", "pytest-cov==7.0.0"]
+dev = ["pytest==9.1.1", "pytest-cov==7.0.0", "ruff", "mypy"]
+
+# CPU wheels, explicitly. A bare torch pin from default PyPI resolves to the
+# CUDA-bundled build on Linux x86_64 — which is what Modal and CI build on —
+# dragging in nvidia-cudnn (664 MB), cufft (211 MB), nccl (188 MB) and more as
+# hard dependencies. This service never touches a GPU. The bloat is invisible
+# on a Windows dev machine, where the same pin resolves to CPU anyway.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
 
 [tool.pytest]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers"]
+# Required: tests import tests.fixtures, train.*, eval.* and modal_app, none of
+# which are part of the installed `rhythm` package. Without this every Group B
+# task after B1 fails at collection.
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "PTH"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["rhythm"]
+
+# These libraries ship no type stubs; without the override, strict mode fails
+# on their imports rather than on our own code.
+[[tool.mypy.overrides]]
+module = ["librosa.*", "beat_this.*", "soundfile.*", "sklearn.*", "joblib.*", "soxr.*", "transformers.*", "modal.*"]
+ignore_missing_imports = true
 
 [build-system]
 requires = ["setuptools>=68"]
