@@ -1901,6 +1901,7 @@ Every measurement in this service is tested against audio whose correct answer i
 `services/rhythm/tests/test_fixtures.py`:
 ```python
 import numpy as np
+import pytest
 
 from tests.fixtures import make_click_track
 
@@ -1945,11 +1946,42 @@ def test_downbeats_are_accented_louder_than_offbeats() -> None:
     assert peak_at(truth.downbeat_times[0]) > peak_at(truth.beat_times[1]) * 1.5
 
 
-def test_swing_delays_the_offbeat_subdivision() -> None:
-    straight, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.5, subdivide=2)
-    swung, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.667, subdivide=2)
-    # The two differ only in where the offbeat sits, so the waveforms must differ.
-    assert not np.allclose(straight[: len(swung)], swung[: len(straight)], atol=1e-6)
+def _first_offbeat_sec(audio: np.ndarray, sr: int) -> float:
+    loud = np.flatnonzero(np.abs(audio) > 0.15)
+    starts = loud[np.concatenate(([True], np.diff(loud) > 200))]
+    return float(starts[1]) / sr
+
+
+def test_swing_places_the_offbeat_later_than_straight() -> None:
+    """Asserts the DIRECTION and MAGNITUDE of the displacement, not merely that
+    two waveforms differ — an inequality-only check would pass if a regression
+    moved the offbeat earlier, or by the wrong amount. Downstream swing,
+    groove-fingerprint and syncopation tests all measure exactly this."""
+    sr = 44100
+    straight, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.5, subdivide=2, sr=sr)
+    swung, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.667, subdivide=2, sr=sr)
+
+    straight_at = _first_offbeat_sec(straight, sr)
+    swung_at = _first_offbeat_sec(swung, sr)
+
+    assert straight_at == pytest.approx(0.25, abs=0.005), (
+        f"straight offbeat landed at {straight_at:.4f}s, expected 0.25s "
+        "(half of a 0.5s beat at 120bpm)"
+    )
+    assert swung_at == pytest.approx(0.3335, abs=0.005), (
+        f"swung offbeat landed at {swung_at:.4f}s, expected 0.3335s (0.667 x 0.5s)"
+    )
+    assert swung_at > straight_at, "swing must delay the offbeat, not advance it"
+
+
+def test_swing_is_rejected_when_it_would_be_ignored() -> None:
+    with pytest.raises(ValueError, match="only applied"):
+        make_click_track(bpm=120, pulses_per_bar=4, bars=2, swing=0.667, subdivide=3)
+
+
+def test_rejects_non_positive_bpm() -> None:
+    with pytest.raises(ValueError, match="bpm must be positive"):
+        make_click_track(bpm=-60, pulses_per_bar=4, bars=2)
 
 
 def test_is_deterministic() -> None:
@@ -2011,10 +2043,23 @@ def make_click_track(
     0.5 is straight, 0.667 is triplet swing.
     `subdivide` is how many notes per beat (1 = beats only, 2 = eighths).
     """
+    if bpm <= 0:
+        # Without this, a negative bpm yields a negative `start` in place(),
+        # and Python's negative-index slicing writes the click into a valid but
+        # WRONG region of the buffer — no exception, just a corrupted oracle.
+        raise ValueError(f"bpm must be positive, got {bpm}")
     if not 0.0 < swing < 1.0:
         raise ValueError(f"swing must be in (0, 1), got {swing}")
     if pulses_per_bar < 1 or bars < 1 or subdivide < 1:
         raise ValueError("pulses_per_bar, bars and subdivide must all be >= 1")
+    if subdivide != 2 and swing != 0.5:
+        # swing is only applied on the two-subdivision path. Silently ignoring
+        # it for subdivide=3 would hand back a straight triplet track to a
+        # caller who asked for a swung one.
+        raise ValueError(
+            f"swing={swing} is ignored when subdivide={subdivide}; swing is only applied "
+            "for subdivide=2. Pass subdivide=2, or leave swing at 0.5."
+        )
 
     beat_sec = 60.0 / bpm
     total_beats = pulses_per_bar * bars
@@ -2026,6 +2071,8 @@ def make_click_track(
 
     def place(at_sec: float, click: np.ndarray) -> None:
         start = int(round(at_sec * sr))
+        if start < 0:
+            raise ValueError(f"click placement at {at_sec}s falls before the track start")
         end = min(start + len(click), len(audio))
         audio[start:end] += click[: end - start]
 
