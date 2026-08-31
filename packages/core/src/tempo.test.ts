@@ -22,6 +22,12 @@ describe('resolveTempoOctave', () => {
     expect(resolveTempoOctave(396, 132)).toBe(132);
   });
 
+  it('uses log-space distance, not linear: 95 against 140 resolves upward to 190', () => {
+    // Linear distance would pick 95 (|95-140|=45 beats |190-140|=50).
+    // Log space correctly prefers the octave: |log2(190/140)| < |log2(95/140)|.
+    expect(resolveTempoOctave(95, 140)).toBeCloseTo(190, 10);
+  });
+
   it('prefers the nearer of two plausible octaves', () => {
     // 100 vs reference 96: leaving it alone (ratio 1.04) beats halving (ratio 0.52)
     expect(resolveTempoOctave(100, 96)).toBe(100);
