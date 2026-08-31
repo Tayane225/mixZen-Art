@@ -33,6 +33,10 @@ export const RhythmProfile = z.object({
   syncopationIndex: z.number().min(0).max(1),
   grooveFingerprint: z.array(z.number()).length(GROOVE_FINGERPRINT_LENGTH),
   embedding: z.array(z.number()).length(CLAP_EMBEDDING_DIM),
+  /** Null when no naming cleared its confidence threshold. labelConfidence is
+   *  still populated in that case — it records the rejected best guess, which
+   *  the eval harness and the correction flywheel both consume. Do NOT add a
+   *  refinement forcing confidence to zero when label is null. */
   label: z.string().nullable(),
   labelConfidence: z.number().min(0).max(1),
   labelSource: LabelSource,
@@ -40,15 +44,28 @@ export const RhythmProfile = z.object({
 export type RhythmProfile = z.infer<typeof RhythmProfile>;
 
 export const ScorecardSchema = z.object({
+  /** Which analyzer produced the two measurements this compares. Stamped by
+   *  the caller when persisting; evaluateScorecard computes only the
+   *  comparison fields below. */
+  analyzerVersion: z.string().regex(/^rhythm@\d+\.\d+\.\d+$/),
   tempoDeltaBpm: z.number(),
   downbeatPhaseMs: z.number().min(0),
   meterMatch: z.boolean(),
   grooveCosine: z.number().min(-1).max(1),
   passed: z.boolean(),
 });
+/** The PERSISTED shape. Named distinctly from `Scorecard` in `#scorecard.ts`,
+ *  which is the computed comparison without the version stamp — the barrel in
+ *  Task A8 re-exports both, so one name for two shapes would be an ambiguous
+ *  re-export as well as a lie about which layer you are holding. */
+export type PersistedScorecard = z.infer<typeof ScorecardSchema>;
 
 export const JobType = z.enum(['analyze', 'compose']);
+export type JobType = z.infer<typeof JobType>;
+
 export const JobStatus = z.enum(['queued', 'running', 'succeeded', 'failed']);
+export type JobStatus = z.infer<typeof JobStatus>;
+
 export const JobErrorCode = z.enum([
   'unsupported_codec',
   'too_long',

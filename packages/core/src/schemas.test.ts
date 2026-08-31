@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLAP_EMBEDDING_DIM, GROOVE_FINGERPRINT_LENGTH } from '#constants.ts';
-import { JobErrorCode, Meter, RhythmProfile } from '#schemas.ts';
+import { JobErrorCode, Meter, RhythmProfile, ScorecardSchema } from '#schemas.ts';
 
 const validProfile = {
   analyzerVersion: 'rhythm@1.0.0',
@@ -54,5 +54,27 @@ describe('RhythmProfile', () => {
     expect(JobErrorCode.options).toContain('no_beat_detected');
     expect(JobErrorCode.options).toContain('moderation_rejected');
     expect(JobErrorCode.options).toContain('verification_failed');
+  });
+});
+
+describe('ScorecardSchema', () => {
+  const validScorecard = {
+    analyzerVersion: 'rhythm@1.0.0',
+    tempoDeltaBpm: 2.5,
+    downbeatPhaseMs: 15,
+    meterMatch: true,
+    grooveCosine: 0.87,
+    passed: true,
+  };
+
+  it('rejects a scorecard without analyzerVersion', () => {
+    const bad = { ...validScorecard };
+    delete bad.analyzerVersion;
+    expect(ScorecardSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it('rejects a malformed analyzer version string', () => {
+    const bad = { ...validScorecard, analyzerVersion: 'rhythm@1.0' };
+    expect(ScorecardSchema.safeParse(bad).success).toBe(false);
   });
 });
