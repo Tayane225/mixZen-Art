@@ -8,7 +8,14 @@ export function validateComposeRequest(
   raw: unknown,
   selectable: readonly string[],
 ): ComposeRequest {
-  const parsed = ComposeRequest.parse(raw);
+  let parsed: ComposeRequest;
+  try {
+    parsed = ComposeRequest.parse(raw);
+  } catch (cause) {
+    throw new ValidationError(
+      `malformed compose request: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
 
   if (!selectable.includes(parsed.language)) {
     throw new ValidationError(

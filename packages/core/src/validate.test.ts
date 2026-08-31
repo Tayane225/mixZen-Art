@@ -44,12 +44,12 @@ describe('validateComposeRequest', () => {
   it('rejects a duration below the minimum', () => {
     expect(() =>
       validateComposeRequest({ ...ok, durationSec: 29, prompt: 'hi' }, SELECTABLE),
-    ).toThrow();
+    ).toThrow(ValidationError);
   });
 
   it('rejects a duration above the maximum', () => {
     expect(() =>
       validateComposeRequest({ ...ok, durationSec: 241, prompt: 'hi' }, SELECTABLE),
-    ).toThrow();
+    ).toThrow(ValidationError);
   });
 });

@@ -30,4 +30,16 @@ describe('buildIdempotencyKey', () => {
   it('separates job types', () => {
     expect(buildIdempotencyKey({ ...base, type: 'analyze' })).not.toBe(buildIdempotencyKey(base));
   });
+
+  it('ignores key order inside NESTED objects, not just at the top level', () => {
+    const a = { ...base, params: { opts: { b: 2, a: 1 }, list: [{ y: 2, x: 1 }] } };
+    const b = { ...base, params: { opts: { a: 1, b: 2 }, list: [{ x: 1, y: 2 }] } };
+    expect(buildIdempotencyKey(a)).toBe(buildIdempotencyKey(b));
+  });
+
+  it('still distinguishes different nested values', () => {
+    const a = { ...base, params: { opts: { a: 1 } } };
+    const b = { ...base, params: { opts: { a: 2 } } };
+    expect(buildIdempotencyKey(a)).not.toBe(buildIdempotencyKey(b));
+  });
 });
