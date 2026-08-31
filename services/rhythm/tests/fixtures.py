@@ -39,13 +39,22 @@ def make_click_track(
     """Render a click track and return it with its exact grid.
 
     `swing` places the offbeat subdivision as a fraction of the beat:
-    0.5 is straight, 0.667 is triplet swing.
+    0.5 is straight, 0.667 is triplet swing. It is only applied when
+    `subdivide == 2` — passing a non-default `swing` with any other
+    `subdivide` raises, since it would otherwise be silently ignored.
     `subdivide` is how many notes per beat (1 = beats only, 2 = eighths).
     """
+    if bpm <= 0:
+        raise ValueError(f"bpm must be positive, got {bpm}")
     if not 0.0 < swing < 1.0:
         raise ValueError(f"swing must be in (0, 1), got {swing}")
     if pulses_per_bar < 1 or bars < 1 or subdivide < 1:
         raise ValueError("pulses_per_bar, bars and subdivide must all be >= 1")
+    if subdivide != 2 and swing != 0.5:
+        raise ValueError(
+            f"swing={swing} is ignored when subdivide={subdivide}; swing is only applied "
+            "for subdivide=2. Pass subdivide=2, or leave swing at 0.5."
+        )
 
     beat_sec = 60.0 / bpm
     total_beats = pulses_per_bar * bars
@@ -57,6 +66,8 @@ def make_click_track(
 
     def place(at_sec: float, click: np.ndarray) -> None:
         start = int(round(at_sec * sr))
+        if start < 0:
+            raise ValueError(f"click placement at {at_sec}s falls before the track start")
         end = min(start + len(click), len(audio))
         audio[start:end] += click[: end - start]
 
