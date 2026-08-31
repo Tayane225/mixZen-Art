@@ -1,0 +1,403 @@
+# mixZen Art — Phase 1: MVP Spine (Rhythm → Song → Player)
+
+**Date:** 2026-08-31
+**Status:** Approved design, ready for implementation planning
+**Scope:** Phase 1 of 6. This document specifies only the MVP spine.
+
+---
+
+## 1. Context
+
+mixZen Art is intended to become a web and mobile application that composes
+songs from a prompt, an uploaded musical rhythm, lyrics, or a title; recognises
+musical rhythms from around the world; composes in multiple languages;
+generates music videos; sells music and video clips through a marketplace; and
+previews everything in a built-in player.
+
+That is six independent products. Attempting one specification covering all of
+them produces a document nobody can implement. The work is therefore decomposed
+into six phases, each receiving its own design → plan → implementation cycle:
+
+| Phase | Subject |
+|---|---|
+| **1** | **MVP spine: rhythm → song → player** ← *this document* |
+| 1.5 | LoRA fine-tuning per rhythm family, plus the data-curation workflow |
+| 2 | Multilingual lyric and vocal depth |
+| 3 | Beat-synchronised music-video generation |
+| 4 | Marketplace: rights, payments, payouts, moderation |
+| 5 | Expo mobile application |
+
+### 1.1 Correcting the premise
+
+The original request asked for a model that is "quick and easy to train" and
+that "works flawlessly." These are two different requests with two different
+answers, and the design depends on separating them.
+
+**Quick and easy to train is achievable — for the rhythm engine.** Naming a
+world rhythm is a small classifier head trained on precomputed audio
+embeddings. It needs tens of examples per class, trains in minutes on CPU, and
+can be retrained whenever new labels arrive. This is the model mixZen Art owns.
+
+**Nothing that generates full songs with vocals is quick to train from
+scratch, and no generative model works flawlessly.** Training a text-to-music
+model from zero costs millions of dollars and requires licensed data. The
+realistic path is adapting a pretrained open model. Output quality is a
+distribution, not a guarantee.
+
+The design therefore replaces "flawless" with a **measurement loop**: every
+generated song is re-analysed and scored against the rhythm it was supposed to
+follow, and output that misses the target is regenerated rather than shipped.
+That is an enforceable quality floor. Perfection is not.
+
+### 1.2 Hardware constraint
+
+The development machine (Intel i5-7200U, Intel HD 620 plus AMD FirePro W4190M,
+16 GB RAM) has **no CUDA device** and cannot run or train ACE-Step. The laptop
+is the application-development machine; all GPU work runs on rented serverless
+compute behind an HTTP boundary. This is a deliberate architecture, not a
+workaround — it keeps the ML services decoupled from the start.
+
+---
+
+## 2. Decisions
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| Generation backend | **ACE-Step, self-hosted** | Apache-2.0, roughly 3.5 B parameters, sings in about 19 languages, seconds per minute of audio on one GPU, officially supports LoRA. Commercial resale is permitted, which the Phase 4 marketplace requires. |
+| GPU compute | **Modal (serverless)** | Scale-to-zero: no idle cost pre-revenue. Python-native deploys, persistent volumes for weights, runs both training jobs and the inference endpoint. |
+| Clients and server | **Turborepo: Next.js web, Expo mobile, TypeScript API** | One language across client and server; Python confined to ML services. Next.js gives the marketplace real SEO. |
+| Rhythm recognition | **Hybrid: DSP measurement, seed classifier, zero-shot fallback** | Measurement works on any audio without labels; naming is best-effort with a confidence score. Honest coverage of "any rhythm." |
+| Rhythm conditioning | **Closed loop: tags plus audio2audio, then verify and retry** | ACE-Step accepts no beat grid. Verification converts a probabilistic model into a system with a quality floor. |
+| Build context | **Solo developer, heading toward launch** | Managed services over self-hosted infrastructure; tests on logic that matters; clean seams for later phases. |
+
+### 2.1 Non-goals for Phase 1
+
+Explicitly **out of scope**: marketplace, payments, video generation, the mobile
+application, social features, stem export, collaborative editing, LoRA
+training. `packages/core` and `packages/player` must remain platform-agnostic so
+Phase 5 is cheap, but **no mobile code is written in Phase 1.**
+
+---
+
+## 3. Architecture
+
+Four deployable units in one repository.
+
+```
+mixzen-art/                      Turborepo + pnpm
+├── apps/
+│   └── web/                     Next.js 15 App Router → Vercel
+│                                studio UI, player, and the HTTP API
+│                                (route handlers serve web and, later, mobile)
+│                                apps/mobile is NOT created in Phase 1; it
+│                                arrives in Phase 5
+├── packages/
+│   ├── core/                    types, Zod schemas, rhythm taxonomy,
+│   │                            API client, job contracts, scorecard logic
+│   ├── player/                  transport, waveform, beat-grid overlay
+│   └── ui/                      design tokens and shared components
+├── services/
+│   ├── rhythm/                  Python · Modal · analysis and classification
+│   └── compose/                 Python · Modal · ACE-Step generation
+└── docs/superpowers/specs/
+```
+
+**The API lives in Next.js route handlers, not a separate server.** One deploy,
+one set of environment variables, one log stream — appropriate for a solo
+developer. Every non-trivial rule lives in `packages/core`, so extracting a
+standalone service later is mechanical rather than archaeological.
+
+**Long jobs do not fight serverless.** Generation takes 30 to 120 seconds, which
+would exceed a serverless function timeout, so the route handler never waits:
+
+```
+client ──▶ POST /api/songs
+             route handler: validate → check quota → write job row
+                          → modal.spawn() → return { jobId }   (under 1 s)
+Modal  ──▶ runs generation on GPU
+       ──▶ POST /api/webhooks/modal   (HMAC-signed)
+             route handler: verify signature → write result → mark job done
+client ──▶ GET /api/jobs/:id   (polled with backoff)
+```
+
+No Redis, no queue worker, no additional infrastructure to operate.
+
+### 3.1 Managed services
+
+| Concern | Service | Reason |
+|---|---|---|
+| Postgres and auth | Supabase | Row-level security gives per-user isolation now and is the primitive the marketplace will need. |
+| Media storage | Cloudflare R2 | **Zero egress fees.** The product streams large amounts of audio and, later, video. |
+| Web hosting | Vercel | First-class Next.js deploys. |
+| GPU | Modal | See section 2. |
+
+Vector search uses **pgvector** in the same Postgres instance, so embeddings need
+no separate datastore.
+
+---
+
+## 4. Rhythm engine (`services/rhythm`)
+
+The engine separates two problems that are usually conflated. **Measuring** a
+rhythm requires no labels and works on any audio. **Naming** it requires
+labelled examples of that specific rhythm. Everything before the fork below
+always succeeds; only naming is uncertain, and its uncertainty is reported.
+
+```
+audio ──▶ decode / resample 44.1 kHz mono
+       ──▶ HPSS percussive stem              isolate groove from harmony
+       ──▶ madmom RNN + DBN downbeat tracker → beats, downbeats
+       ──▶ inter-beat intervals              → tempo, octave-error resolution
+       ──▶ downbeat spacing                  → meter
+       ──▶ onset envelope folded on grid     → groove fingerprint, 48 ticks/beat
+       ──▶ subdivision deviations            → swing ratio, microtiming
+       ──▶ CLAP audio encoder                → 512-d embedding
+                                                  │
+                  ┌───────────────────────────────┴────────────────┐
+            classifier head                                  zero-shot CLAP
+      (CLAP embedding ⊕ rhythm features)             (text ↔ audio similarity)
+       confident → named rhythm                 not confident → best-effort name
+                                                          plus low-confidence flag
+```
+
+### 4.1 The classifier
+
+A two-layer MLP over the CLAP embedding **concatenated with the hand-crafted
+rhythm features** (tempo, meter, syncopation index, swing ratio, onset
+histogram).
+
+That concatenation is load-bearing. CLAP alone is timbre-biased and confuses
+rhythms sharing instrumentation; the hand-crafted features encode what actually
+distinguishes one rhythm from another. Training runs on **precomputed
+embeddings**, so it completes in minutes on CPU and can be rerun whenever labels
+accumulate.
+
+Meters supported by the tracker: 4/4, 3/4, 2/4, 6/8, 12/8, 5/4, 7/8, 9/8
+additive, and 16-beat cycles.
+
+### 4.2 Seed taxonomy (20 families)
+
+Twenty well-separated, well-documented families. Near-neighbour pairs are
+deliberately excluded from v1 — twenty rhythms named correctly beats forty named
+confidently and wrongly. The zero-shot fallback covers everything outside the
+list, so no user hits a wall.
+
+| Region | Families |
+|---|---|
+| West and Central Africa | Makossa, Bikutsi (6/8), Soukous, Coupé-décalé, Afrobeat, Highlife, Mbalax |
+| Southern Africa | Amapiano |
+| North Africa and Middle East | Gnawa, Maqsum/Baladi, Dabke |
+| Caribbean and Latin America | Son clave/Salsa, Reggae one-drop, Samba, Baião, Cumbia |
+| South and Southeast Asia | Bhangra, Teental (16 beats), Gamelan kotekan |
+| Balkans | Rachenitsa (7/8) |
+
+Each `taxonomy` row carries a prose `description`, which doubles as the
+zero-shot text prompt — one source of truth for both paths.
+
+### 4.3 Growth
+
+Every user correction to a naming writes a row to `rhythm_labels`. The taxonomy
+grows from real usage rather than a data-buying budget. Retraining is triggered
+manually once a threshold of new labels accumulates; the eval harness
+(section 9) decides whether the new head ships.
+
+---
+
+## 5. Composition engine (`services/compose`)
+
+```
+RhythmProfile? + prompt? + lyrics? + title? + language + durationSec
+   │
+   ├─ 1. prompt synthesis   profile plus intent → ACE-Step tag string
+   ├─ 2. lyrics             user-supplied verbatim, OR generated in the target
+   │                        language with [verse]/[chorus] section tags and
+   │                        syllable counts fitted to the meter
+   ├─ 3. generate           ACE-Step with tags and lyrics; when a rhythm was
+   │                        uploaded, audio2audio with the reference and a
+   │                        blend ratio starting at 0.5
+   ├─ 4. VERIFY  ◀── re-run services/rhythm on the GENERATED OUTPUT
+   │                 tempo within 2 BPM · downbeat phase within 30 ms
+   │                 meter matches · groove cosine at or above 0.80
+   │
+   ├─ pass → accept, persist scorecard
+   └─ fail → raise blend toward the reference by 0.15 (capped at 0.85),
+             reseed, retry (maximum 3 attempts)
+             → return the best candidate together with its scores
+```
+
+The groove-cosine floor of 0.80 and the blend step of 0.15 are **starting
+values, calibrated by the eval harness** during implementation: the harness
+sweeps both and the values that maximise pass-rate without over-copying the
+reference become the shipped defaults. Raising the blend on failure is the
+correct direction because rhythmic drift means the model is leaning too heavily
+on its text conditioning and not enough on the reference audio.
+
+Step 4 is the thesis of the product. A diffusion model cannot be made
+deterministic, but output that misses its target can be refused. When no attempt
+passes, the user is shown the scorecard rather than told the result is good.
+
+The same scorecard is the regression harness for Phase 1.5: when LoRAs arrive,
+these numbers prove whether they helped.
+
+At least one of `prompt`, `lyrics`, `title` or `rhythmId` must be supplied;
+requests providing none are rejected at validation.
+
+### 5.1 Bounds
+
+**Duration:** 30 to 240 seconds per song in Phase 1. Below 30 seconds the
+verification loop has too few downbeats to score reliably; above 240 seconds
+GPU cost and coherence both degrade.
+
+**Languages:** Phase 1 ships exactly the languages the base model sings
+natively. The authoritative list is read from the ACE-Step model card at
+implementation time and encoded once in `packages/core` as the single source of
+truth for the UI selector, the lyric generator and request validation. A request
+naming an unsupported language is rejected at validation rather than silently
+falling back to English. Deepening quality within those languages is Phase 2.
+
+---
+
+## 6. Data model
+
+Postgres with pgvector, accessed through Drizzle.
+
+| Table | Purpose | Load-bearing columns |
+|---|---|---|
+| `profiles` | user record on Supabase auth | `id` |
+| `taxonomy` | the 20 rhythm families | `slug`, `region`, `description` |
+| `rhythms` | uploaded or library rhythm sources | `sha256`, `audio_key`, `owner_id` |
+| `rhythm_profiles` | analysis output | `analyzer_version`, `tempo`, `meter`, `downbeat_offset_ms`, `swing_ratio`, `groove_fingerprint`, `embedding` (vector 512), `label`, `label_confidence`, `label_source` |
+| `songs` | finished works | `model_version`, `language`, `audio_key`, `status` |
+| `jobs` | analyse and compose work | `idempotency_key`, `modal_call_id`, `status`, `attempts`, `error_code` |
+| `song_candidates` | every attempt, not only the winner | `attempt`, `audio_key`, `scorecard` |
+| `rhythm_labels` | user corrections | `rhythm_id`, `label`, `user_id` |
+
+Two design points matter beyond the obvious.
+
+**`analyzer_version` and `model_version` appear on every result row.** Without
+them there is no way to tell which model produced which result, and retraining
+becomes unfalsifiable.
+
+**`rhythm_labels` is the dataset flywheel.** Each correction is a free labelled
+example. Storing embeddings in pgvector additionally yields "songs with a
+similar groove" and marketplace similarity search at no extra cost.
+
+Row-level security restricts every user-owned table to its owner.
+
+---
+
+## 7. API surface
+
+All contracts are defined once as Zod schemas in `packages/core`, exported as
+JSON Schema, and validated against the Python Pydantic models by a contract test
+(section 9).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/rhythms` | Register an uploaded object; spawns an analyse job |
+| `GET` | `/api/rhythms/:id` | Rhythm plus its profile |
+| `POST` | `/api/rhythms/:id/label` | User correction, writes `rhythm_labels` |
+| `POST` | `/api/songs` | Create a compose job |
+| `GET` | `/api/songs/:id` | Song, candidates and scorecards |
+| `GET` | `/api/jobs/:id` | Job status for polling |
+| `GET` | `/api/taxonomy` | The seed families |
+| `POST` | `/api/webhooks/modal` | HMAC-signed completion callback |
+
+Uploads go directly to R2 through a presigned PUT; audio bytes never transit the
+API.
+
+**Authentication:** `GET /api/taxonomy` is public. Every other endpoint requires
+an authenticated Supabase session — not for its own sake, but because the quota
+and GPU-minute guards in section 8 cannot be enforced without an identity to
+attribute spend to. Email magic-link is the only sign-in method in Phase 1.
+
+---
+
+## 8. Error handling
+
+Quality failures and infrastructure failures are **distinct states and are never
+conflated**. A song at the wrong tempo is a product outcome carrying a
+scorecard; a Modal out-of-memory event is an ops incident that retries silently.
+
+- **Unusable upload** — unsupported codec, longer than 10 minutes, silent, or
+  genuinely beatless (ambient, rubato, unaccompanied voice). Rejected with a
+  specific reason and an offer to enter tempo and meter manually.
+- **Lost webhook** — a reconciliation sweep polls Modal for jobs still in flight
+  past their expected duration. Webhooks *will* be dropped; without this, jobs
+  leak forever.
+- **Idempotency** — jobs are keyed on content hash plus parameters, so a
+  double-tapped Generate button returns the existing job instead of consuming a
+  second GPU minute.
+- **Cost guard** — a per-user daily quota and an account-wide GPU-minute ceiling
+  are enforced *before* spawn. Without this, one script can exhaust the budget
+  overnight.
+- **Lyrics moderation** — checked before generation, not after; after means the
+  GPU has already been paid for.
+- **Infrastructure retries** — maximum two, with exponential backoff, recorded
+  separately from generation attempts.
+
+---
+
+## 9. Testing
+
+The technique that makes this testable without a GPU is **synthesised ground
+truth**: click and percussion patterns generated programmatically at a known
+BPM, meter and swing ratio. Labels are correct by construction, quantity is
+unlimited, and there are no rights issues.
+
+- **Analyzer golden tests** — synthesised fixtures; assert tempo within
+  tolerance, meter exact, downbeat phase within 30 ms. CPU only.
+- **Contract tests** — the TypeScript to Python boundary validated against the
+  single shared schema. In a polyglot monorepo this is where silent breakage
+  lives.
+- **Unit tests (TDD)** — prompt synthesis, scorecard evaluation, idempotency
+  keys, quota arithmetic. Pure functions in `packages/core`.
+- **Integration test** — the full spawn, webhook and status flow against a
+  stubbed Modal backend. No GPU.
+- **Player tests** — component tests plus one Playwright smoke test covering
+  load, play, seek and beat-grid alignment.
+- **Eval harness** — a committed report, not a test: per-class F1 for the
+  classifier, and pass-rate plus mean scores for the composition loop, tracked
+  across model versions. Run manually against Modal.
+
+**No GPU runs in CI.** Every automated test executes on free CI runners.
+
+---
+
+## 10. Acceptance criteria
+
+Phase 1 is complete when all of the following hold.
+
+| Gate | Threshold |
+|---|---|
+| Tempo, synthesised fixtures | at least 99 % within 2 BPM (smoke test — the easy case) |
+| Tempo, held-out **real** audio | at least 85 % within 2 BPM after octave-error correction |
+| Meter, held-out real audio | at least 80 % exact match |
+| Classifier macro-F1 | at least 0.70 across the 20-family seed taxonomy |
+| Composition pass-rate | at least 70 % passing verification within 3 attempts |
+| Cold generation, end to end | under 3 minutes |
+| Warm generation, end to end | under 90 seconds |
+
+The held-out real-audio set is the gate that means something; the synthesised
+gate only proves the analyzer is not broken.
+
+---
+
+## 11. Cost
+
+Approximately **1 to 2 cents of GPU per song**, including verification retries,
+on a Modal A10G with scale-to-zero. Analysis runs on cheap CPU. Supabase, R2 and
+Vercel free tiers cover early development.
+
+**Idle cost is effectively zero.** Spend occurs when someone generates.
+
+---
+
+## 12. Risks
+
+| Risk | Mitigation |
+|---|---|
+| ACE-Step audio2audio may not follow an uploaded groove tightly enough | The verification loop measures exactly this; if pass-rates are poor, Phase 1.5 LoRAs are the escalation, and the harness already exists to prove it |
+| Held-out real-audio labels must be sourced for the eval set | Small set, roughly 20 clips per family, sourced from openly licensed corpora; this is the one unavoidable data task in Phase 1 |
+| Modal cold starts may exceed the 3-minute gate | Model weights on a persistent volume; measure early, and keep a warm-pool setting available as a paid fallback |
+| Zero-shot naming may be confidently wrong | Low-confidence flag surfaced in the UI, and every correction feeds `rhythm_labels` |
