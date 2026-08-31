@@ -259,14 +259,20 @@ Run:
 ```bash
 pnpm install && pnpm turbo run check-types
 ```
-Expected: install succeeds, `@repo/core` is listed as a workspace project, and `check-types` passes with no source files yet (`tsc --noEmit` on an empty `include` is a no-op success).
+Expected: install succeeds and `@repo/core` is listed as a workspace project — that is this step's gate.
+
+`check-types` **will fail here with `TS18003: No inputs were found in config file`**, because `packages/core/src/` has no files yet and tsc treats an empty `include` as a hard error rather than a no-op. This is expected and self-resolves in Task A2, which adds `src/smoke.test.ts` — matched by the `src/**/*.ts` include. Do **not** add a placeholder source file to silence it.
+
+pnpm 11 also blocks `esbuild`'s postinstall script and requires `pnpm approve-builds`, which writes an `allowBuilds` block into `pnpm-workspace.yaml`. Accept it and commit it; it is a policy requirement, not a discretionary edit.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add package.json pnpm-workspace.yaml turbo.json .nvmrc .gitignore tsconfig.base.json packages/core
+git add package.json pnpm-workspace.yaml turbo.json .nvmrc .gitignore tsconfig.base.json packages/core pnpm-lock.yaml
 git commit -m "chore: scaffold turborepo workspace and @repo/core package"
 ```
+
+> `pnpm-lock.yaml` is committed here. An uncommitted lockfile lets the next install silently resolve different versions, which would defeat the exact pins this task exists to establish. Extend the existing `.gitignore` rather than replacing it — it already carries `.superpowers/`.
 
 ---
 
