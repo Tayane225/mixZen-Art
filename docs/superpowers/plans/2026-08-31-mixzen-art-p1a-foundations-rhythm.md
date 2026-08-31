@@ -65,6 +65,7 @@ Every task's requirements implicitly include this section. Values are copied ver
 
 **Testing**
 - TDD throughout: the failing test precedes the implementation, always.
+- **Every task's GREEN step runs `pnpm turbo run check-types` as well as its test command.** Vitest transpiles rather than type-checks, so a suite can be fully green while `tsc` is red — which is exactly what happened between Tasks A3 and A5 before it was caught. The type gate is not optional and is not implied by a passing suite.
 - **No GPU in CI.** Synthesised ground truth — programmatic click tracks at known BPM, meter and swing — is the analyzer's test oracle, because its labels are correct by construction and carry no rights encumbrance.
 
 **Known upstream hazards defended against in this plan**
@@ -223,11 +224,14 @@ packages:
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   }
 }
 ```
+
+> `allowImportingTsExtensions` is **required**, not optional. The subpath imports in this package are written `#constants.ts` — extension included, which is what makes them resolve at runtime through the `imports` map. Without this flag `tsc` rejects every one of them with `TS5097`. It is only legal alongside `noEmit: true`, which is set above. Vitest transpiles and will happily run without it, so omitting it produces a suite that passes while `check-types` is red.
 
 `packages/core/tsconfig.json`:
 ```json
