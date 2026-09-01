@@ -1,0 +1,12 @@
+# The marketplace database. Per-machine state that is created on first publish,
+# not source — delete it to start a demonstration from an empty shopfront.
+/data/
+
+# Audio copied out of a generated track when it was published. Publishing keeps
+# the bytes because a live track's URL expires when the Space restarts, but the
+# result belongs to whoever ran the app, not to the repository.
+/public/market/
+
+# public/cache/*.mp3 is deliberately NOT ignored. That library is the demo's
+# fallback for a venue with no usable network, and it has to survive a clone
+# onto a machine that cannot generate anything.

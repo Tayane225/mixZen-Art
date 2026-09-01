@@ -1,0 +1,387 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
+
+import { insertListing, readProvenance } from './store.ts';
+import {
+  CURRENCIES,
+  MAX_PRICE_MINOR,
+  MAX_SELLER_CHARS,
+  MAX_TITLE_CHARS,
+  PublishRejected,
+  type Listing,
+  type PublishRequest,
+} from './types.ts';
+
+/**
+ * Publishing: read the audio once, keep the bytes, then write the row.
+ *
+ * The order is the whole file. A live track's URL points into the hosted
+ * Space's /tmp, and that Space sleeps and restarts — a listing linking to one
+ * plays through every rehearsal and 404s on stage. So a listing owns a copy of
+ * its audio, and a listing only exists if that copy does. A listing that plays
+ * nothing is worse than no listing at all.
+ */
+
+/**
+ * The largest thing this app can honestly produce is a four-minute WAV, which
+ * is about 40 MB. Past this the response is not a track we asked for.
+ */
+const MAX_AUDIO_BYTES = 48 * 1024 * 1024;
+
+/** Under public/, so the copy is served by the same static handler as the cache. */
+const AUDIO_DIR = 'market';
+
+/**
+ * Longer than a generation, shorter than a demonstration's patience. The bytes
+ * are already made by the time we get here; this is a file transfer, and one
+ * that stalls for half a minute is not going to finish.
+ */
+const DOWNLOAD_TIMEOUT_MS = 30_000;
+
+/**
+ * File extension per content type. mp3 is the fallback because it is what both
+ * the Space and the pre-generated library return, and because a browser that
+ * cannot play mp3 cannot play anything.
+ */
+const EXTENSIONS = new Map<string, string>([
+  ['audio/mpeg', 'mp3'],
+  ['audio/mp3', 'mp3'],
+  ['audio/wav', 'wav'],
+  ['audio/wave', 'wav'],
+  ['audio/x-wav', 'wav'],
+  ['audio/vnd.wave', 'wav'],
+  ['audio/flac', 'flac'],
+  ['audio/x-flac', 'flac'],
+  ['audio/ogg', 'ogg'],
+  ['application/ogg', 'ogg'],
+  ['audio/opus', 'opus'],
+  ['audio/mp4', 'm4a'],
+  ['audio/x-m4a', 'm4a'],
+  ['audio/aac', 'm4a'],
+]);
+
+const DEFAULT_EXTENSION = 'mp3';
+const KNOWN_EXTENSIONS = new Set(EXTENSIONS.values());
+
+export interface PublishOptions {
+  /** Injected so a test never reaches the network. */
+  fetch?: typeof globalThis.fetch;
+  /** The directory Next serves at `/`. A temporary one in tests. */
+  publicDir?: string;
+  /**
+   * Lowered in tests. Proving the cap works should not mean allocating 48 MB
+   * of nothing on a machine with two cores.
+   */
+  maxBytes?: number;
+}
+
+interface Audio {
+  bytes: Uint8Array;
+  extension: string;
+}
+
+/** A local path this app already serves, or somewhere to fetch from. */
+type Source = { kind: 'local'; path: string } | { kind: 'remote'; url: string };
+
+export async function publish(
+  request: PublishRequest,
+  options: PublishOptions = {},
+): Promise<Listing> {
+  // Everything that can be judged without touching the disk or the network is
+  // judged first, so a bad title never costs a download.
+  const title = requiredText(request.title, 'A title', MAX_TITLE_CHARS);
+  const seller = requiredText(request.seller, 'A seller name', MAX_SELLER_CHARS);
+  const currency = readCurrency(request.currency);
+  const priceMinor = readPrice(request.priceMinor);
+  const durationSec = readDuration(request.durationSec);
+  const source = readSource(request.sourceUrl);
+
+  const provenance = readProvenance(request.provenance);
+  if (!provenance) {
+    throw new PublishRejected(
+      'This track carries no readable provenance. A listing that cannot say whether its audio was generated on the spot or served from the library is not one this app will show.',
+    );
+  }
+
+  const publicDir = options.publicDir ?? join(process.cwd(), 'public');
+  const cap = options.maxBytes ?? MAX_AUDIO_BYTES;
+  const id = randomUUID();
+
+  const audio =
+    source.kind === 'local'
+      ? await readLocalAudio(source.path, publicDir, cap)
+      : await downloadAudio(source.url, options.fetch ?? globalThis.fetch, cap);
+
+  const fileName = `${id}.${audio.extension}`;
+  const target = join(publicDir, AUDIO_DIR, fileName);
+
+  // public/market is gitignored, so on a fresh clone it does not exist yet.
+  await mkdir(join(publicDir, AUDIO_DIR), { recursive: true });
+  await writeFile(target, audio.bytes);
+
+  const listing: Listing = {
+    id,
+    title,
+    seller,
+    priceMinor,
+    currency,
+    audioUrl: `/${AUDIO_DIR}/${fileName}`,
+    durationSec,
+    rhythmSlug: readSlug(request.rhythmSlug),
+    caption: typeof request.caption === 'string' ? request.caption.trim() : '',
+    provenance,
+    publishedAt: new Date().toISOString(),
+  };
+
+  try {
+    insertListing(listing);
+  } catch (cause) {
+    // The row is what makes the copy reachable. Without one the file is
+    // invisible to the app and would sit in public/ for the rest of the term.
+    await rm(target, { force: true });
+    throw cause;
+  }
+
+  return listing;
+}
+
+/**
+ * Read a track this app already serves, off disk.
+ *
+ * The cache layer hands back paths like /cache/amapiano-en.mp3, and asking for
+ * those over HTTP would mean a route handler calling its own server: it would
+ * need a base URL it has no reliable way to know, and it would hold one of the
+ * two cores waiting on the other request to be scheduled. The file is right
+ * there.
+ */
+async function readLocalAudio(path: string, publicDir: string, cap: number): Promise<Audio> {
+  const root = resolve(publicDir);
+  // A stored audioUrl may carry a cache-buster; the file name is the part before it.
+  const clean = path.split(/[?#]/)[0] ?? '';
+  const file = resolve(root, `.${clean}`);
+
+  if (file !== root && !file.startsWith(root + sep)) {
+    throw new PublishRejected(`${path} is outside the files this app serves.`);
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(file);
+  } catch (cause) {
+    throw new PublishRejected(
+      `The track could not be saved: nothing readable at ${clean}. ${reason(cause)}`,
+    );
+  }
+
+  if (bytes.byteLength === 0) {
+    throw new PublishRejected(`The track could not be saved: ${clean} is an empty file.`);
+  }
+  if (bytes.byteLength > cap) {
+    throw new PublishRejected(`The track could not be saved: ${clean} is over ${megabytes(cap)}.`);
+  }
+
+  return { bytes, extension: extensionFromPath(clean) };
+}
+
+async function downloadAudio(url: string, get: typeof globalThis.fetch, cap: number): Promise<Audio> {
+  let response: Response;
+  try {
+    response = await get(url, {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      // Once, now, and never again — the copy is the point of publishing.
+      cache: 'no-store',
+    });
+  } catch (cause) {
+    throw new PublishRejected(
+      `The track could not be saved: ${url} did not answer. ${reason(cause)}`,
+    );
+  }
+
+  if (!response.ok) {
+    throw new PublishRejected(
+      `The track could not be saved: ${url} answered ${response.status}. A generated track's URL expires when the Space restarts, so publish it soon after generating it.`,
+    );
+  }
+
+  const declared = response.headers.get('content-length');
+  if (declared !== null && Number(declared) > cap) {
+    throw new PublishRejected(
+      `The track could not be saved: ${url} offered more than ${megabytes(cap)} of audio.`,
+    );
+  }
+
+  if (!response.body) {
+    throw new PublishRejected(`The track could not be saved: ${url} answered with no audio.`);
+  }
+
+  const bytes = await readCapped(response.body, url, cap);
+  if (bytes.byteLength === 0) {
+    throw new PublishRejected(`The track could not be saved: ${url} answered with an empty body.`);
+  }
+
+  return { bytes, extension: extensionFor(response.headers.get('content-type')) };
+}
+
+/**
+ * Counted while reading rather than taken from content-length. That header is
+ * optional, and on a chunked response it is missing exactly when a runaway
+ * body would matter most.
+ */
+async function readCapped(
+  body: ReadableStream<Uint8Array>,
+  url: string,
+  cap: number,
+): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      total += value.byteLength;
+      if (total > cap) {
+        throw new PublishRejected(
+          `The track could not be saved: ${url} sent more than ${megabytes(cap)} of audio.`,
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    // Releases the socket when the cap was hit partway through. Harmless on a
+    // stream that already finished.
+    await reader.cancel().catch(() => undefined);
+  }
+
+  return Buffer.concat(chunks, total);
+}
+
+function extensionFor(contentType: string | null): string {
+  const type = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+
+  return EXTENSIONS.get(type) ?? DEFAULT_EXTENSION;
+}
+
+function extensionFromPath(path: string): string {
+  const extension = extname(path).replace(/^\./, '').toLowerCase();
+
+  return KNOWN_EXTENSIONS.has(extension) ? extension : DEFAULT_EXTENSION;
+}
+
+function readSource(sourceUrl: string): Source {
+  const value = typeof sourceUrl === 'string' ? sourceUrl.trim() : '';
+  if (value === '') throw new PublishRejected('There is no track to publish.');
+
+  if (value.startsWith('/')) return { kind: 'local', path: value };
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new PublishRejected(
+      `A track comes from a path this app serves or an http address, and ${clip(value)} is neither.`,
+    );
+  }
+
+  // file: and data: would let a publish read anything on the machine, or paste
+  // a listing's audio in from the request body without it ever being a track.
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new PublishRejected(`Audio is only read over http or https, not ${parsed.protocol}//.`);
+  }
+
+  return { kind: 'remote', url: parsed.toString() };
+}
+
+function requiredText(value: unknown, what: string, cap: number): string {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+
+  if (trimmed === '') throw new PublishRejected(`${what} is required.`);
+  if (trimmed.length > cap) {
+    // Cutting it to length would publish something the maker did not write,
+    // under their own name. Say what has to change instead.
+    throw new PublishRejected(
+      `${what} has to be ${cap} characters or fewer; this one is ${trimmed.length}.`,
+    );
+  }
+
+  return trimmed;
+}
+
+function readCurrency(value: unknown): string {
+  // Upper-cased first: ISO 4217 is conventionally upper case, and refusing
+  // "gbp" mid-demonstration would be pedantry rather than a check.
+  const code = (typeof value === 'string' ? value : '').trim().toUpperCase();
+
+  if (!(CURRENCIES as readonly string[]).includes(code)) {
+    throw new PublishRejected(
+      `${code === '' ? 'A currency' : code} is not a currency this app knows. Use one of ${CURRENCIES.join(', ')}.`,
+    );
+  }
+
+  return code;
+}
+
+function readPrice(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new PublishRejected('A price is a whole number of pence or cents, or nothing at all.');
+  }
+  if (!Number.isInteger(value)) {
+    // Rounding here would quietly change what the maker asked for, and the
+    // whole reason prices are stored in minor units is to never do that.
+    throw new PublishRejected(
+      `Prices are in whole pence or cents, so ${value} is not one — £4.50 is 450.`,
+    );
+  }
+  if (!Number.isSafeInteger(value)) {
+    throw new PublishRejected('That price is too large to store exactly.');
+  }
+  if (value < 0) {
+    throw new PublishRejected('A price cannot be negative.');
+  }
+  if (value > MAX_PRICE_MINOR) {
+    throw new PublishRejected(
+      `${value} is above the ${MAX_PRICE_MINOR} limit, which usually means a price was typed in pounds rather than pence.`,
+    );
+  }
+
+  return value;
+}
+
+function readDuration(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new PublishRejected('A track needs a length in seconds before it can be listed.');
+  }
+
+  return value;
+}
+
+function readSlug(value: unknown): string | null {
+  const slug = typeof value === 'string' ? value.trim() : '';
+
+  // The songs route sends an empty string for a groove the taxonomy has no
+  // name for. The contract calls that null, so that is what gets stored.
+  return slug === '' ? null : slug;
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function clip(value: string): string {
+  return value.length > 80 ? `${value.slice(0, 80)}...` : value;
+}
+
+function reason(cause: unknown): string {
+  if (!(cause instanceof Error)) return String(cause);
+
+  // undici reports every connection failure as "fetch failed" and hides the
+  // syscall underneath. Unwrapping one level names the real problem.
+  const inner: unknown = cause.cause;
+
+  return inner instanceof Error ? `${cause.message}: ${inner.message}` : cause.message;
+}

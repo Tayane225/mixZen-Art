@@ -1,4 +1,5 @@
 import type { GeneratedTrack } from '../lib/generation/types';
+import { PublishTrack } from './PublishTrack';
 
 /**
  * The finished track, and where it came from.
@@ -21,7 +22,14 @@ function formatDate(iso: string): string {
   return Number.isNaN(when.getTime()) ? 'an unknown date' : DATE_FORMAT.format(when);
 }
 
-export function TrackResult({ track }: { track: GeneratedTrack }) {
+export function TrackResult({
+  track,
+  rhythmSlug = null,
+}: {
+  track: GeneratedTrack;
+  /** Which family drove generation, passed on to the listing. See PublishTrack. */
+  rhythmSlug?: string | null;
+}) {
   const { provenance } = track;
   const live = provenance.layer === 'live';
 
@@ -59,6 +67,10 @@ export function TrackResult({ track }: { track: GeneratedTrack }) {
         <summary>What the model was told</summary>
         <p className="data">{provenance.caption}</p>
       </details>
+
+      {/* Keyed on the audio so a newly generated track gets an empty form
+          rather than the last one's title and price still sitting in it. */}
+      <PublishTrack key={track.audioUrl} track={track} rhythmSlug={rhythmSlug} />
     </article>
   );
 }
