@@ -7,7 +7,9 @@ a long way from its cause.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 GROOVE_TICKS_PER_BEAT = 48
@@ -30,3 +32,36 @@ class Wire(BaseModel):
         populate_by_name=True,
         extra="forbid",
     )
+
+
+Meter = Literal["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "16-beat"]
+LabelSource = Literal["classifier", "zero_shot", "user"]
+
+
+class RhythmProfile(Wire):
+    """Mirror of packages/core/src/schemas.ts RhythmProfile.
+
+    Field names are snake_case in Python and camelCase on the wire via the
+    alias generator on Wire, so both sides speak one vocabulary.
+
+    `label` is nullable while `label_confidence` is not: a null label with a
+    non-zero confidence is the intended shape for a best guess that fell
+    below threshold. That rejected guess and its score are exactly what feed
+    the user-correction flywheel and the eval harness, so this is not
+    normalised to zero.
+    """
+
+    analyzer_version: str = Field(pattern=r"^rhythm@\d+\.\d+\.\d+$")
+    tempo_bpm: float = Field(gt=0)
+    tempo_confidence: float = Field(ge=0, le=1)
+    meter: Meter
+    downbeat_offset_ms: float
+    swing_ratio: float = Field(ge=0, le=1)
+    syncopation_index: float = Field(ge=0, le=1)
+    groove_fingerprint: list[float] = Field(
+        min_length=GROOVE_FINGERPRINT_LENGTH, max_length=GROOVE_FINGERPRINT_LENGTH
+    )
+    embedding: list[float] = Field(min_length=CLAP_EMBEDDING_DIM, max_length=CLAP_EMBEDDING_DIM)
+    label: str | None
+    label_confidence: float = Field(ge=0, le=1)
+    label_source: LabelSource
