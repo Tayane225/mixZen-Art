@@ -1,7 +1,7 @@
 # mixZen Art — Phase 1: MVP Spine (Rhythm → Song → Player)
 
 **Date:** 2026-08-31
-**Revision:** 1.1 — corrected against implementation research
+**Revision:** 1.2 — composition path corrected against ACE-Step 1.5 source
 **Status:** Approved design, ready for implementation planning
 **Scope:** Phase 1 of 6. This document specifies only the MVP spine.
 
@@ -264,32 +264,77 @@ RhythmProfile? + prompt? + lyrics? + title? + language + durationSec
    │                        language with [verse]/[chorus] section tags and
    │                        syllable counts fitted to the meter
    ├─ 3. generate           ACE-Step 1.5 generate_music() with caption + lyrics;
-   │                        when a rhythm was uploaded, task_type="text2music"
-   │                        with reference_audio and audio_cover_strength
+   │                        when a rhythm was uploaded, task_type="cover"
+   │                        with src_audio and cover_noise_strength,
+   │                        on a PINNED timestep schedule (see below)
    ├─ 4. VERIFY  ◀── re-run services/rhythm on the GENERATED OUTPUT
    │                 tempo within 2 BPM · downbeat phase within 30 ms
    │                 meter matches · groove cosine at or above 0.80
    │
    ├─ pass → accept, persist scorecard
-   └─ fail → raise audio_cover_strength by 0.15 (capped at 0.85),
-             reseed, retry (maximum 3 attempts)
+   └─ fail → raise cover_noise_strength by 0.15 (capped at 0.85),
+             re-pin the schedule, reseed, retry (maximum 3 attempts)
              → return the best candidate together with its scores
 ```
 
-**`text2music` with `reference_audio`, not `task_type="cover"`.** ACE-Step 1.5
-skips the LM planner entirely for `cover`, `repaint` and `extract`, discarding
-exactly the caption-planning that turns a rhythm profile into good musical
-direction. Reference conditioning under `text2music` keeps both.
+### Revision 1.2 — the coupling is real, and it is on a different parameter
 
-**The blend parameters are starting values to be measured, not trusted.** In
-ACE-Step v1 the equivalent parameter had a hidden coupling — it truncated the
-diffusion schedule, so raising it toward the reference *cut inference steps*,
-degrading quality precisely when the loop was trying to improve fidelity.
-Whether 1.5's `audio_cover_strength` and `cover_noise_strength` carry the same
-coupling is **not documented and must be established empirically** before the
-retry policy is trusted. Task group C begins with that calibration sweep; if the
-coupling exists, the retry compensates by scaling `inference_steps` to hold the
-effective step count constant.
+Rev 1.1 deferred this to an empirical spike. Reading ACE-Step 1.5's source
+settles it, and the answer overturns two decisions rev 1.1 made.
+
+**The truncation exists.** In `modeling_acestep_v15_base.py`:
+
+```python
+if cover_noise_strength > 0.0:
+    effective_noise_level = 1.0 - cover_noise_strength
+    nearest_t = min(t_values, key=lambda x: abs(x - effective_noise_level))
+    t = t[t_values.index(nearest_t):]
+    infer_steps = len(t) - 1        # schedule truncated, no compensation
+```
+
+Higher strength means closer to the reference, which means *more of the
+schedule discarded*. Requesting 60 steps actually executes:
+
+| `cover_noise_strength` | 0.0 | 0.3 | 0.5 | 0.7 | 0.9 | 1.0 |
+|---|---|---|---|---|---|---|
+| steps run, `shift=1.0` | 60 | 42 | 30 | 18 | **6** | **1** |
+| steps run, `shift=3.0` | 60 | 26 | 15 | 8 | **2** | **1** |
+
+**It is `cover_noise_strength`, not `audio_cover_strength`.** The latter never
+touches the schedule — its only effect is `if step_idx >= cover_steps`, which
+decides when the model stops using cover conditioning. Rev 1.1 named the wrong
+knob.
+
+**`text2music` with `reference_audio` would have made the retry loop a no-op.**
+`generate_music_request.py` resets both strength parameters to `(1.0, 0.0)` for
+`text2music`, so every rung of the ladder would have produced identical
+conditioning. Rev 1.1 chose that path to keep the LM planner; the cost of
+keeping it is that the feature does not work at all.
+
+**Corrected design.** Use `task_type="cover"` with the rhythm passed as
+`src_audio`. Consequences to design around, all verified in source:
+
+- **The LM planner is skipped** for cover. The caption must therefore be
+  finished before the call — no chain-of-thought captioning, no automatic
+  vocal-language detection. `services/compose` composes the caption itself from
+  the `RhythmProfile`, which it was going to do anyway.
+- **`audio_duration` is silently locked** to the source clip's length. Trim or
+  pad the reference to the requested duration before the call.
+- **`reference_audio` is a different parameter** and defaults to 30 s of
+  silence. Only `src_audio` feeds the latents. Do not confuse them.
+- **The turbo variant cannot run this ladder.** It clamps `inference_steps` to
+  8 and forces `guidance_scale` to 1.0, so at `cover_noise_strength` 0.9 the
+  schedule leaves **one** step. Use `base` or `sft`.
+
+**The retry must preserve the step count.** Pin the timestep schedule so
+truncation becomes a no-op: build a schedule whose first element is exactly
+`1 - cover_noise_strength`, and `start_idx` lands at 0 with the full step count
+intact. The alternative — inflating `inference_steps` to compensate — also
+works and costs nothing, because the discarded head steps never execute, but it
+requires replicating the source's `min()`/`index()` tie-breaking exactly rather
+than using a closed form. Task group C calibrates the chosen strategy against
+measured output; what is no longer in question is *that* compensation is
+required.
 
 The groove-cosine floor of 0.80 and the step of 0.15 are likewise calibrated by
 the eval harness. Raising the blend on failure is the right *direction* —
@@ -472,6 +517,12 @@ Vercel free tiers cover early development.
 | ACE-Step audio2audio may not follow an uploaded groove tightly enough | The verification loop measures exactly this; if pass-rates are poor, Phase 1.5 LoRAs are the escalation, and the harness already exists to prove it |
 | Held-out real-audio labels must be sourced for the eval set | Small set, roughly 20 clips per family, sourced from openly licensed corpora; this is the one unavoidable data task in Phase 1 |
 | Modal cold starts may exceed the 3-minute gate | Model weights on a persistent volume; measure early, and keep a warm-pool setting available as a paid fallback |
+| **The reference-strength parameter truncates the diffusion schedule.** Raising it toward the reference cuts steps — 60 requested becomes 6 executed at strength 0.9 | Settled from source, not deferred: pin the timestep schedule so truncation is a no-op, or inflate `inference_steps` by replicating the source arithmetic. Compensation is free — discarded head steps never execute |
+| The turbo variant clamps `inference_steps` to 8 and forces `guidance_scale` to 1.0, leaving one step at high strength | Turbo is unusable for the retry ladder. Use `base` or `sft`; the variant is recorded in `modelVersion` |
+| `task_type="cover"` skips the LM planner and locks duration to the source clip | The caption is composed by `services/compose` from the RhythmProfile, and the reference is trimmed to the requested duration before the call |
+| An in-org LoRA (`ACE-Step-v1.5-chinese-new-year-LoRA`) is `creativeml-openrail-m` and forbids commercial use | Hard blocklist on the repo id, plus an allowlist of permitted weight repos enforced in the download step rather than by convention. Any track generated with it would be unsellable |
+| ACE-Step redistributes Qwen3 derivatives (Apache-2.0) with no LICENSE or NOTICE file | Ship the Apache-2.0 text and attribution for Qwen3 and Qwen3-Embedding into the image ourselves. Cheap now, expensive in diligence later |
+| The vendor's "commercially safe training data" claim is unaudited | Never repeat it to buyers as a warranty. Put residual risk in the marketplace terms, budget for similarity screening |
 | Zero-shot naming may be confidently wrong | Low-confidence flag surfaced in the UI, and every correction feeds `rhythm_labels` |
 | **Torch version conflict between the two ML services.** beat_this wants torch ~2.6; ACE-Step 1.5 pins `torch==2.10.0+cu128` from a custom index | The services must **never share a Modal image**. Two images, two pins, enforced by a CI check that fails if either lockfile references the other's torch version. This is why `services/rhythm` and `services/compose` are separate deployables |
 | `audio_cover_strength` may truncate the diffusion schedule as its v1 analogue did, so the retry loop degrades what it tries to fix | Calibration sweep is the *first* task in group C, before any retry logic is written. If the coupling exists, `inference_steps` is scaled to hold effective steps constant |
