@@ -1,0 +1,14 @@
+{
+  "tracks": [
+    {
+      "audioUrl": "/cache/amapiano-en.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "amapiano",
+      "language": "en",
+      "caption": "amapiano, South African house style with a deep resonant log-drum bassline, wide shaker and hi-hat patterns, airy piano chords and a spacious laid-back groove, 114 bpm, English vocals",
+      "generatedAt": "2026-09-01T15:39:42.089Z",
+      "model": "ACE-Step",
+      "seed": 3363313784
+    }
+  ]
+}

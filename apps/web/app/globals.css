@@ -336,6 +336,77 @@ a {
   color: color-mix(in oklab, var(--bone) 78%, transparent);
 }
 
+/* ---- the finished track ---- */
+
+/* The left edge carries the provenance: teal for a track generated just now,
+   brass for one served from the library. One glance tells you which. */
+.result {
+  margin-top: 1.6rem;
+  border: 1px solid var(--indigo-800);
+  border-left: 3px solid var(--teal);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.2rem 1.2rem;
+  background: color-mix(in oklab, var(--indigo-900) 70%, transparent);
+}
+
+.result[data-layer='cache'] {
+  border-left-color: var(--brass);
+}
+
+.result-head {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.result-badge {
+  color: var(--teal);
+}
+
+.result[data-layer='cache'] .result-badge {
+  color: var(--brass);
+}
+
+.result-origin {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  max-width: 52ch;
+  color: color-mix(in oklab, var(--bone) 74%, transparent);
+}
+
+.result-player {
+  width: 100%;
+  height: 2.4rem;
+  border-radius: var(--radius);
+  /* The native player renders light-on-light against this palette otherwise. */
+  color-scheme: dark;
+}
+
+.result-caption {
+  margin-top: 0.9rem;
+}
+
+.result-caption summary {
+  font-size: 0.82rem;
+  color: var(--bone-dim);
+  cursor: pointer;
+}
+
+.result-caption summary:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
+
+.result-caption p {
+  margin-top: 0.6rem;
+  padding-left: 0.9rem;
+  border-left: 1px solid var(--indigo-700);
+  text-transform: none;
+  letter-spacing: 0.02em;
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--bone) 62%, transparent);
+}
+
 /* ---- footer ---- */
 
 .foot {

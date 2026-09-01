@@ -9,4 +9,5 @@ export * from '#quota.ts';
 export * from '#validate.ts';
 export * from '#languages.ts';
 export * from '#taxonomy.ts';
+export * from '#caption.ts';
 export * from '#schemas.ts';

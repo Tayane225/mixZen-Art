@@ -2,13 +2,21 @@
 
 import { useState } from 'react';
 
-import { SELECTABLE_LANGUAGES } from '@repo/core/languages.ts';
+import { SELECTABLE_LANGUAGES, languageName } from '@repo/core/languages.ts';
 import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
 
 import { RhythmWheel } from '../components/RhythmWheel';
+import { TrackResult } from '../components/TrackResult';
+import type { GeneratedTrack } from '../lib/generation/types';
 import sampleProfile from '../lib/sample-profile.json';
 
 type Tone = 'idle' | 'working' | 'error';
+
+/** Sorted by the name people read, not by the code they never see. */
+const LANGUAGE_OPTIONS = SELECTABLE_LANGUAGES.map((code) => ({
+  code,
+  name: languageName(code),
+})).sort((a, b) => a.name.localeCompare(b.name));
 
 export default function Studio() {
   const [title, setTitle] = useState('');
@@ -17,6 +25,7 @@ export default function Studio() {
   const [language, setLanguage] = useState('en');
   const [rhythm, setRhythm] = useState(sampleProfile.label);
   const [tone, setTone] = useState<Tone>('idle');
+  const [track, setTrack] = useState<GeneratedTrack | null>(null);
   const [message, setMessage] = useState(
     'The wheel shows a real fingerprint measured by the rhythm service — 192 bins of onset energy folded onto one bar.',
   );
@@ -24,7 +33,8 @@ export default function Studio() {
   async function generate(event: React.FormEvent) {
     event.preventDefault();
     setTone('working');
-    setMessage('Composing a caption from the rhythm, then generating…');
+    setTrack(null);
+    setMessage('Writing a caption from the rhythm, then generating. This takes about twenty seconds.');
 
     try {
       const response = await fetch('/api/songs', {
@@ -38,8 +48,14 @@ export default function Studio() {
         throw new Error(detail.error ?? 'Generation failed');
       }
 
+      const result = (await response.json()) as GeneratedTrack;
+      setTrack(result);
       setTone('idle');
-      setMessage('Done. The track is in your library.');
+      setMessage(
+        result.provenance.layer === 'live'
+          ? 'Done.'
+          : 'The live generator did not answer, so this came from the library.',
+      );
     } catch (cause) {
       setTone('error');
       setMessage(
@@ -108,9 +124,9 @@ export default function Studio() {
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
                 >
-                  {SELECTABLE_LANGUAGES.map((code) => (
+                  {LANGUAGE_OPTIONS.map(({ code, name }) => (
                     <option key={code} value={code}>
-                      {code}
+                      {name}
                     </option>
                   ))}
                 </select>
@@ -135,6 +151,8 @@ export default function Studio() {
           <div className="status" data-tone={tone} role="status" aria-live="polite">
             <p>{message}</p>
           </div>
+
+          {track && <TrackResult track={track} />}
         </div>
       </section>
     </main>
