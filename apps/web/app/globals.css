@@ -338,19 +338,15 @@ a {
 
 /* ---- the finished track ---- */
 
-/* The left edge carries the provenance: teal for a track generated just now,
-   brass for one served from the library. One glance tells you which. */
+/* Provenance is carried by the badge alone — it names the layer in words and
+   in colour. A coloured edge on the card as well would say the same thing a
+   second time, in a weaker way. */
 .result {
   margin-top: 1.6rem;
   border: 1px solid var(--indigo-800);
-  border-left: 3px solid var(--teal);
   border-radius: var(--radius);
   padding: 1.1rem 1.2rem 1.2rem;
   background: color-mix(in oklab, var(--indigo-900) 70%, transparent);
-}
-
-.result[data-layer='cache'] {
-  border-left-color: var(--brass);
 }
 
 .result-head {
