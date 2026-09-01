@@ -1,0 +1,359 @@
+/* mixZen Art — design tokens.
+
+   Palette grounded in the subject's materials rather than a default accent:
+   indigo is the dye of West African and Tuareg textiles, brass the hardware of
+   drum hoops and cymbals, teal the glaze of Moroccan zellige. Bone rather than
+   white, because paper and drumhead are warm.
+
+   One accent does the work (brass). Teal appears only on the rhythm wheel,
+   where it encodes downbeats — a colour that means something, not decoration. */
+
+:root {
+  --indigo-950: #0b0f1c;
+  --indigo-900: #121829;
+  --indigo-800: #1b2440;
+  --indigo-700: #27335a;
+
+  --brass: #d9a441;
+  --brass-dim: #a67a2e;
+  --teal: #2f9c8f;
+
+  --bone: #ece7dd;
+  --bone-dim: #9a978f;
+
+  --danger: #c9553d;
+
+  --font-display: 'Archivo', 'Arial Black', system-ui, sans-serif;
+  --font-body: 'Public Sans', system-ui, -apple-system, sans-serif;
+  --font-data: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
+
+  --measure: 62ch;
+  --radius: 2px;
+  --gutter: clamp(1.25rem, 4vw, 3rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--indigo-950);
+  color: var(--bone);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* A faint cyclic ground: concentric rings, echoing the rhythm wheel without
+   competing with it. Fixed so it does not scroll, low enough not to read as
+   a pattern until you look for it. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 22% 38%,
+    color-mix(in oklab, var(--indigo-700) 55%, transparent) 0%,
+    transparent 45%
+  );
+  z-index: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 112%;
+  line-height: 1.02;
+  letter-spacing: -0.022em;
+  margin: 0;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(2.6rem, 7vw, 5.2rem);
+}
+
+h2 {
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+}
+
+/* Utility face for anything numeric — bpm, meter, bin counts. Rhythm data is
+   data, and it should look like it. */
+.data {
+  font-family: var(--font-data);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+
+.shell {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---- navigation ---- */
+
+.masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1.6rem 0 3.5rem;
+  flex-wrap: wrap;
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 118%;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+
+.wordmark span {
+  color: var(--brass);
+}
+
+.nav {
+  display: flex;
+  gap: 1.6rem;
+}
+
+.nav a {
+  font-size: 0.86rem;
+  text-decoration: none;
+  color: var(--bone-dim);
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.nav a:hover,
+.nav a:focus-visible {
+  color: var(--bone);
+  border-bottom-color: var(--brass);
+}
+
+/* ---- hero ---- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: center;
+  padding-bottom: 4rem;
+}
+
+@media (min-width: 62rem) {
+  .hero {
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  }
+}
+
+.hero-copy p {
+  max-width: 46ch;
+  margin-top: 1.4rem;
+  color: color-mix(in oklab, var(--bone) 82%, transparent);
+  font-size: 1.05rem;
+}
+
+.eyebrow {
+  display: block;
+  margin-bottom: 1.1rem;
+  color: var(--brass);
+}
+
+/* ---- generate form ---- */
+
+.composer {
+  margin-top: 2.4rem;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.field label {
+  font-family: var(--font-data);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+
+.field input,
+.field textarea,
+.field select {
+  font-family: inherit;
+  font-size: 0.98rem;
+  color: var(--bone);
+  background: var(--indigo-900);
+  border: 1px solid var(--indigo-700);
+  border-radius: var(--radius);
+  padding: 0.7rem 0.85rem;
+  width: 100%;
+  transition: border-color 140ms ease;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 5.5rem;
+  line-height: 1.5;
+}
+
+.field input:focus-visible,
+.field textarea:focus-visible,
+.field select:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 1px;
+  border-color: var(--brass);
+}
+
+.row {
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+}
+
+.generate {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 108%;
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+  color: var(--indigo-950);
+  background: var(--brass);
+  border: none;
+  border-radius: var(--radius);
+  padding: 0.85rem 1.4rem;
+  cursor: pointer;
+  justify-self: start;
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.generate:hover:not(:disabled) {
+  background: #e8b558;
+}
+
+.generate:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.generate:disabled {
+  background: var(--brass-dim);
+  cursor: progress;
+}
+
+.generate:focus-visible {
+  outline: 2px solid var(--bone);
+  outline-offset: 2px;
+}
+
+/* ---- rhythm wheel ---- */
+
+.wheel-frame {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+}
+
+.wheel-readout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 0.2rem;
+  pointer-events: none;
+}
+
+.wheel-bpm {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 118%;
+  font-size: 2.6rem;
+  line-height: 1;
+}
+
+.wheel-label {
+  font-family: var(--font-data);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+/* ---- status ---- */
+
+.status {
+  margin-top: 1.2rem;
+  border-left: 2px solid var(--indigo-700);
+  padding-left: 0.9rem;
+  min-height: 2.6rem;
+}
+
+.status[data-tone='working'] {
+  border-left-color: var(--brass);
+}
+
+.status[data-tone='error'] {
+  border-left-color: var(--danger);
+}
+
+.status p {
+  font-size: 0.9rem;
+  color: color-mix(in oklab, var(--bone) 78%, transparent);
+}
+
+/* ---- footer ---- */
+
+.foot {
+  border-top: 1px solid var(--indigo-800);
+  margin-top: 5rem;
+  padding: 1.6rem 0 3rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
