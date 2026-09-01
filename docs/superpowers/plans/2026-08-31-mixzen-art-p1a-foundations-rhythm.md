@@ -4094,14 +4094,28 @@ import numpy as np
 
 from rhythm.embed import embed_texts
 
-ZERO_SHOT_MIN_CONFIDENCE = 0.15
+# Multiple of chance (1/N) a naming must clear. An ABSOLUTE floor cannot work:
+# these are softmax probabilities over the taxonomy, so chance level is 1/N and
+# moves as the taxonomy grows. At today's 20 families this reproduces the
+# original 0.15 exactly; at 60 families a fixed 0.15 would be nine times chance
+# and would silently stop naming rhythms the model does recognise — looking
+# like a conservative model rather than a bug. Measured on a click track:
+# confidence tracks chance almost exactly (0.5086 at N=2, 0.2031 at N=5,
+# 0.0514 at N=20), which is correct — a click track is none of these rhythms.
+ZERO_SHOT_CHANCE_MULTIPLE = 3.0
+ZERO_SHOT_MAX_THRESHOLD = 0.9
+
+
+def _threshold_for(n: int) -> float:
+    """Extracted so it can be tested without loading CLAP."""
+    return min(ZERO_SHOT_CHANCE_MULTIPLE / n, ZERO_SHOT_MAX_THRESHOLD)
 
 
 def zero_shot_label(
     embedding: np.ndarray,
     taxonomy: Sequence[dict],
     *,
-    min_confidence: float = ZERO_SHOT_MIN_CONFIDENCE,
+    chance_multiple: float = ZERO_SHOT_CHANCE_MULTIPLE,
 ) -> tuple[str | None, float]:
     if not taxonomy:
         return None, 0.0
@@ -4118,7 +4132,7 @@ def zero_shot_label(
 
     index = int(np.argmax(probabilities))
     confidence = float(probabilities[index])
-    if confidence < min_confidence:
+    if confidence < min(chance_multiple / len(taxonomy), ZERO_SHOT_MAX_THRESHOLD):
         return None, confidence
     return str(taxonomy[index]["slug"]), confidence
 ```
