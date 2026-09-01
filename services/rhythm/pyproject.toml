@@ -49,11 +49,14 @@ select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "PTH"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["rhythm"]
+files = ["rhythm", "train", "eval"]
 
 [[tool.mypy.overrides]]
 module = ["librosa.*", "beat_this.*", "soundfile.*", "sklearn.*", "joblib.*", "soxr.*", "transformers.*", "modal.*"]
 ignore_missing_imports = true
+
+[tool.setuptools.packages.find]
+include = ["rhythm*"]
 
 [build-system]
 requires = ["setuptools>=68"]

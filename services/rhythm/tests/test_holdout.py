@@ -1,0 +1,124 @@
+import csv
+
+import pytest
+
+from eval.run_holdout import ManifestRow, load_manifest, score_holdout
+
+
+def _write(path, rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=["path", "slug", "trueBpm", "trueMeter", "licence", "sourceUrl"]
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_manifest_round_trips(tmp_path) -> None:
+    manifest = tmp_path / "m.csv"
+    _write(
+        manifest,
+        [
+            {
+                "path": "amapiano/01.wav",
+                "slug": "amapiano",
+                "trueBpm": "112",
+                "trueMeter": "4/4",
+                "licence": "CC-BY-4.0",
+                "sourceUrl": "https://example.org/1",
+            }
+        ],
+    )
+    rows = load_manifest(manifest)
+    assert rows == [
+        ManifestRow(
+            "amapiano/01.wav", "amapiano", 112.0, "4/4", "CC-BY-4.0", "https://example.org/1"
+        )
+    ]
+
+
+def test_manifest_rejects_a_row_without_a_licence(tmp_path) -> None:
+    manifest = tmp_path / "m.csv"
+    _write(
+        manifest,
+        [
+            {
+                "path": "x.wav",
+                "slug": "samba",
+                "trueBpm": "100",
+                "trueMeter": "2/4",
+                "licence": "",
+                "sourceUrl": "https://example.org/2",
+            }
+        ],
+    )
+    with pytest.raises(ValueError, match="licence"):
+        load_manifest(manifest)
+
+
+def test_scoring_counts_tempo_within_two_bpm_after_octave_resolution() -> None:
+    measured = [
+        {
+            "slug": "samba",
+            "trueBpm": 100.0,
+            "bpm": 100.8,
+            "trueMeter": "2/4",
+            "meter": "2/4",
+            "label": "samba",
+        },
+        {
+            "slug": "samba",
+            "trueBpm": 100.0,
+            "bpm": 50.2,
+            "trueMeter": "2/4",
+            "meter": "2/4",
+            "label": "samba",
+        },
+        {
+            "slug": "gnawa",
+            "trueBpm": 110.0,
+            "bpm": 128.0,
+            "trueMeter": "6/8",
+            "meter": "4/4",
+            "label": "samba",
+        },
+    ]
+    report = score_holdout(measured)
+    assert report["tempoAccuracy"] == pytest.approx(2 / 3)
+    assert report["meterAccuracy"] == pytest.approx(2 / 3)
+
+
+def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
+    measured = [
+        {
+            "slug": "samba",
+            "trueBpm": 100.0,
+            "bpm": 100.0,
+            "trueMeter": "2/4",
+            "meter": "2/4",
+            "label": "samba",
+        },
+        {
+            "slug": "gnawa",
+            "trueBpm": 110.0,
+            "bpm": 110.0,
+            "trueMeter": "6/8",
+            "meter": "6/8",
+            "label": "gnawa",
+        },
+    ]
+    assert score_holdout(measured)["macroF1"] == pytest.approx(1.0)
+
+
+def test_scoring_handles_an_unnamed_prediction() -> None:
+    measured = [
+        {
+            "slug": "samba",
+            "trueBpm": 100.0,
+            "bpm": 100.0,
+            "trueMeter": "2/4",
+            "meter": "2/4",
+            "label": None,
+        },
+    ]
+    assert score_holdout(measured)["macroF1"] == pytest.approx(0.0)
