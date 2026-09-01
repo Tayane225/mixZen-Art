@@ -1,0 +1,112 @@
+import numpy as np
+import pytest
+
+from rhythm.beats import track_beats
+from rhythm.groove import analyze_groove
+from rhythm.models import GROOVE_FINGERPRINT_LENGTH
+from tests.fixtures import make_click_track
+
+SR = 44100
+
+
+@pytest.fixture(scope="module")
+def straight_four() -> tuple:
+    audio, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, subdivide=1)
+    return audio, truth, track_beats(audio, SR)
+
+
+def test_fingerprint_has_the_contracted_length(straight_four) -> None:
+    audio, _, grid = straight_four
+    shape = analyze_groove(audio, SR, grid).fingerprint.shape
+    assert shape == (GROOVE_FINGERPRINT_LENGTH,), (
+        f"fingerprint shape is {shape}, expected ({GROOVE_FINGERPRINT_LENGTH},); the "
+        "scorecard compares fingerprints elementwise and a shape mismatch there is a "
+        "schema failure far from this cause"
+    )
+
+
+def test_fingerprint_is_finite_and_non_negative(straight_four) -> None:
+    audio, _, grid = straight_four
+    fp = analyze_groove(audio, SR, grid).fingerprint
+    assert np.all(np.isfinite(fp)), (
+        "fingerprint contains a non-finite value; NaN/inf would poison any downstream "
+        "cosine-similarity comparison in the scorecard"
+    )
+    assert np.all(fp >= 0.0), (
+        "fingerprint contains a negative bin; it is folded onset energy, which cannot "
+        "be negative, so a negative value indicates a sign error upstream"
+    )
+
+
+def test_fingerprint_peaks_on_the_four_beat_positions(straight_four) -> None:
+    audio, _, grid = straight_four
+    fp = analyze_groove(audio, SR, grid).fingerprint
+    # 4/4 folded onto 192 bins puts beats at 0, 48, 96, 144.
+    on_beat = np.concatenate([fp[(b - 3) % 192 : b + 4] if b else fp[:4] for b in (0, 48, 96, 144)])
+    off_beat = fp[20:44]
+    assert on_beat.max() > off_beat.max() * 3, (
+        f"on-beat peak {on_beat.max():.4f} is not >3x the off-beat peak {off_beat.max():.4f}; "
+        "a straight four-on-the-floor click track must fold its energy onto the four beat "
+        "positions, not smear across the bar"
+    )
+
+
+def test_identical_input_gives_an_identical_fingerprint(straight_four) -> None:
+    audio, _, grid = straight_four
+    a = analyze_groove(audio, SR, grid).fingerprint
+    b = analyze_groove(audio, SR, grid).fingerprint
+    assert np.array_equal(a, b), (
+        "two analyses of the same audio and grid produced different fingerprints; "
+        "analyze_groove must be deterministic or a re-run would drift the scorecard score"
+    )
+
+
+def test_straight_eighths_report_a_swing_ratio_near_one_half() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.5, subdivide=2)
+    features = analyze_groove(audio, SR, track_beats(audio, SR))
+    assert features.swing_ratio == pytest.approx(0.5, abs=0.06), (
+        f"swing_ratio {features.swing_ratio:.4f} is not within 0.06 of 0.5 for a straight-eighths "
+        "click track; a straight groove must not be reported as swung"
+    )
+
+
+def test_triplet_swing_reports_a_higher_swing_ratio() -> None:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.667, subdivide=2)
+    features = analyze_groove(audio, SR, track_beats(audio, SR))
+    assert features.swing_ratio == pytest.approx(0.667, abs=0.06), (
+        f"swing_ratio {features.swing_ratio:.4f} is not within 0.06 of 0.667 for a triplet-swing "
+        "click track; the measure must recover the offbeat displacement built into the fixture"
+    )
+
+
+def test_syncopation_is_low_for_an_on_beat_pattern(straight_four) -> None:
+    audio, _, grid = straight_four
+    index = analyze_groove(audio, SR, grid).syncopation_index
+    assert index < 0.35, (
+        f"syncopation_index {index:.4f} is not below 0.35 for a four-on-the-floor click track "
+        "whose onsets sit exactly on the beat pulses; nearly all its energy should register "
+        "as on-pulse, not syncopated"
+    )
+
+
+def test_syncopation_is_bounded_to_the_unit_interval() -> None:
+    audio, _ = make_click_track(bpm=110, pulses_per_bar=4, bars=10, sr=SR, swing=0.62, subdivide=2)
+    value = analyze_groove(audio, SR, track_beats(audio, SR)).syncopation_index
+    assert 0.0 <= value <= 1.0, (
+        f"syncopation_index {value} fell outside [0, 1]; it is defined as a share of total "
+        "onset energy and the scorecard assumes it is a bounded proportion"
+    )
+
+
+def test_a_different_groove_produces_a_different_fingerprint(straight_four) -> None:
+    audio_a, _, grid_a = straight_four
+    fp_a = analyze_groove(audio_a, SR, grid_a).fingerprint
+    audio_b, _ = make_click_track(bpm=120, pulses_per_bar=3, bars=12, sr=SR, subdivide=1)
+    fp_b = analyze_groove(audio_b, SR, track_beats(audio_b, SR)).fingerprint
+    denom = np.linalg.norm(fp_a) * np.linalg.norm(fp_b)
+    cosine = float(fp_a @ fp_b) / denom
+    assert cosine < 0.95, (
+        f"cosine similarity {cosine:.4f} between a 4/4 and a 3/4 fingerprint is too high; "
+        "a different bar structure must produce a distinguishable fingerprint or the "
+        "scorecard could not tell the two grooves apart"
+    )
