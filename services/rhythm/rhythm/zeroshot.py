@@ -15,14 +15,32 @@ import numpy.typing as npt
 
 from rhythm.embed import embed_texts
 
-ZERO_SHOT_MIN_CONFIDENCE = 0.15
+# Multiple of chance (1/N) a naming must clear. An ABSOLUTE floor cannot work:
+# these are softmax probabilities over the taxonomy, so chance level is 1/N and
+# moves as the taxonomy grows. At today's 20 families this reproduces the
+# previous 0.15 exactly; at 60 families a fixed 0.15 would be nine times chance
+# and would silently stop naming rhythms the model does recognise.
+ZERO_SHOT_CHANCE_MULTIPLE = 3.0
+ZERO_SHOT_MAX_THRESHOLD = 0.9
+
+
+def _threshold_for(
+    taxonomy_size: int, *, chance_multiple: float = ZERO_SHOT_CHANCE_MULTIPLE
+) -> float:
+    """The per-class confidence bar, scaled to how many candidates are in play.
+
+    A tiny taxonomy (e.g. 2 entries) makes even a coin flip score 0.5, so the
+    bar is capped at ZERO_SHOT_MAX_THRESHOLD rather than exceeding it and
+    becoming unreachable.
+    """
+    return min(chance_multiple / taxonomy_size, ZERO_SHOT_MAX_THRESHOLD)
 
 
 def zero_shot_label(
     embedding: npt.NDArray[np.float64],
     taxonomy: Sequence[dict[str, str]],
     *,
-    min_confidence: float = ZERO_SHOT_MIN_CONFIDENCE,
+    chance_multiple: float = ZERO_SHOT_CHANCE_MULTIPLE,
 ) -> tuple[str | None, float]:
     if not taxonomy:
         return None, 0.0
@@ -39,6 +57,7 @@ def zero_shot_label(
 
     index = int(np.argmax(probabilities))
     confidence = float(probabilities[index])
-    if confidence < min_confidence:
+    threshold = _threshold_for(len(taxonomy), chance_multiple=chance_multiple)
+    if confidence < threshold:
         return None, confidence
     return str(taxonomy[index]["slug"]), confidence

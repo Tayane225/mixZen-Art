@@ -79,8 +79,11 @@ def test_falls_back_to_zero_shot_when_no_classifier_is_supplied(wav_bytes) -> No
         f"with no classifier supplied, labelSource must be 'zero_shot', "
         f"got {profile.label_source!r}"
     )
-    assert profile.label in {entry["slug"] for entry in TAXONOMY} or profile.label is None, (
-        f"label must be a taxonomy slug or None, got {profile.label!r}"
+    assert profile.label is None, (
+        "the zero-shot threshold scales with taxonomy size (chance_multiple / N), "
+        "so a naming from this 2-entry fixture would score at best ~0.5 confidence "
+        "and cannot clear the >0.5 bar that guards against a coin flip; "
+        f"got label {profile.label!r}"
     )
 
 
