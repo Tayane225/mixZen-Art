@@ -34,7 +34,11 @@ def test_manifest_round_trips(tmp_path) -> None:
         ManifestRow(
             "amapiano/01.wav", "amapiano", 112.0, "4/4", "CC-BY-4.0", "https://example.org/1"
         )
-    ]
+    ], (
+        "load_manifest did not round-trip the row unchanged; a silent field drop or "
+        "coercion here (e.g. trueBpm read as a string instead of a float) would corrupt "
+        "every downstream tempo/meter/label comparison the eval report is built from"
+    )
 
 
 def test_manifest_rejects_a_row_without_a_licence(tmp_path) -> None:
@@ -84,8 +88,16 @@ def test_scoring_counts_tempo_within_two_bpm_after_octave_resolution() -> None:
         },
     ]
     report = score_holdout(measured)
-    assert report["tempoAccuracy"] == pytest.approx(2 / 3)
-    assert report["meterAccuracy"] == pytest.approx(2 / 3)
+    assert report["tempoAccuracy"] == pytest.approx(2 / 3), (
+        "tempoAccuracy is the number Plan 1a's acceptance gate reads directly (>=85% "
+        "within 2 BPM after octave resolution); a scoring bug here would misreport the "
+        "analyzer's real tempo accuracy rather than flagging a genuinely underperforming model"
+    )
+    assert report["meterAccuracy"] == pytest.approx(2 / 3), (
+        "meterAccuracy is the number Plan 1a's acceptance gate reads directly (>=80% exact "
+        "match); a scoring bug here would misreport the analyzer's real meter accuracy rather "
+        "than flagging a genuinely underperforming model"
+    )
 
 
 def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
@@ -107,7 +119,11 @@ def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
             "label": "gnawa",
         },
     ]
-    assert score_holdout(measured)["macroF1"] == pytest.approx(1.0)
+    assert score_holdout(measured)["macroF1"] == pytest.approx(1.0), (
+        "every prediction here matches its true class exactly, so macroF1 must read 1.0; "
+        "anything less means the F1 computation itself is wrong, not that the classifier "
+        "underperformed, and that distinction is what a reader of the acceptance report needs"
+    )
 
 
 def test_scoring_handles_an_unnamed_prediction() -> None:
@@ -121,4 +137,8 @@ def test_scoring_handles_an_unnamed_prediction() -> None:
             "label": None,
         },
     ]
-    assert score_holdout(measured)["macroF1"] == pytest.approx(0.0)
+    assert score_holdout(measured)["macroF1"] == pytest.approx(0.0), (
+        "an unnamed (None) prediction must count as a miss against its true class, not be "
+        "dropped from the computation -- silently dropping it would inflate the reported "
+        "macro-F1 above the classifier's real, lower accuracy"
+    )
