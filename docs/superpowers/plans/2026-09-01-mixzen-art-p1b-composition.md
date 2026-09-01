@@ -1702,5 +1702,718 @@ git add -A && git commit -m "feat(compose): moderate lyrics before spending GPU 
 
 ---
 
-*Tasks C8–C11 follow: remote verification against the deployed rhythm service,
-the retry ladder, Modal deployment, and the CI guards.*
+### Task C8: Shared scoring, and verification by remote call
+
+**Files:**
+- Create: `libs/pycore/pyproject.toml`, `libs/pycore/pycore/__init__.py`, `pycore/tempo.py`, `pycore/scorecard.py`
+- Modify: root `pyproject.toml` (uv workspace members: add `libs/*`), `services/rhythm/rhythm/tempo.py`, `services/compose/pyproject.toml`
+- Create: `services/compose/compose/verify.py`
+- Test: `libs/pycore/tests/test_tempo.py`, `libs/pycore/tests/test_scorecard.py`, `services/compose/tests/test_verify.py`
+
+**Interfaces:**
+- Produces: `pycore.resolve_octave`, `pycore.cosine_similarity`, `pycore.evaluate_scorecard`, and `compose.verify.verify_against(target, audio, *, analyzer, taxonomy) -> Scorecard`.
+
+**Why a shared package now.** `resolve_octave` already exists twice — in `packages/core/src/tempo.ts` and in `services/rhythm/rhythm/tempo.py`. Verification needs it a third time, and `services/compose` **cannot import `services/rhythm`** because their torch pins are mutually exclusive.
+
+A third copy is not acceptable. But the conflict is about *torch*, not about arithmetic: a package with no heavy dependencies can be shared by both services safely. `libs/pycore` is exactly that — pure Python, no numpy, no torch, importable from anywhere. `services/rhythm/rhythm/tempo.py` is migrated to re-export from it, so the count goes from two Python copies to one.
+
+The TypeScript copy remains, deliberately. It runs in the browser and in the API layer where Python cannot reach; that duplication is pinned by the discriminating log-space test in both languages.
+
+- [ ] **Step 1: Write the failing tests for the shared package**
+
+`libs/pycore/tests/test_tempo.py`:
+```python
+import pytest
+
+from pycore.tempo import resolve_octave
+
+
+def test_leaves_a_matching_candidate_alone() -> None:
+    assert resolve_octave(140.0, 140.0) == pytest.approx(140.0)
+
+
+@pytest.mark.parametrize(
+    ("candidate", "reference", "expected"),
+    [
+        pytest.param(70.0, 140.0, 140.0, id="half-time"),
+        pytest.param(280.0, 140.0, 140.0, id="double-time"),
+        pytest.param(44.0, 132.0, 132.0, id="third-time"),
+        pytest.param(396.0, 132.0, 132.0, id="triple-time"),
+        pytest.param(100.0, 96.0, 100.0, id="already-nearest"),
+    ],
+)
+def test_resolves_octave_errors(candidate: float, reference: float, expected: float) -> None:
+    assert resolve_octave(candidate, reference) == pytest.approx(expected)
+
+
+def test_uses_log_space_not_linear() -> None:
+    """The discriminating case. Every other case above resolves identically
+    under either metric, so without this one a regression to linear distance
+    passes silently - and this function gates whether a song ships.
+
+    Linear picks 95 (|95-140|=45 beats |190-140|=50); log space picks 190.
+    """
+    assert resolve_octave(95.0, 140.0) == pytest.approx(190.0), (
+        "resolve_octave fell back to linear distance; a musically-correct half-time "
+        "reading would be scored as a failure"
+    )
+
+
+def test_rejects_non_positive_input() -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        resolve_octave(120.0, 0.0)
+```
+
+`libs/pycore/tests/test_scorecard.py`:
+```python
+import pytest
+
+from pycore.scorecard import cosine_similarity, evaluate_scorecard
+
+LENGTH = 192
+THRESHOLDS = {"tempoDeltaBpm": 2.0, "downbeatPhaseMs": 30.0, "grooveCosine": 0.8}
+
+
+def groove(seed: float) -> list[float]:
+    return [__import__("math").sin(i * seed) + 1.0 for i in range(LENGTH)]
+
+
+TARGET = {
+    "tempoBpm": 120.0, "meter": "4/4", "downbeatOffsetMs": 0.0, "grooveFingerprint": groove(0.1)
+}
+
+
+def like(**over: object) -> dict:
+    return {**TARGET, **over}
+
+
+def test_identical_measurements_pass() -> None:
+    card = evaluate_scorecard(TARGET, like(), thresholds=THRESHOLDS)
+
+    assert card["passed"] is True
+    assert card["tempoDeltaBpm"] == pytest.approx(0.0)
+
+
+def test_tempo_delta_is_signed_but_gated_on_magnitude() -> None:
+    card = evaluate_scorecard(TARGET, like(tempoBpm=118.5), thresholds=THRESHOLDS)
+
+    assert card["tempoDeltaBpm"] == pytest.approx(-1.5), (
+        "the delta lost its sign; a systematic fast-or-slow bias is diagnostic "
+        "information that abs() would destroy"
+    )
+    assert card["passed"] is True
+
+
+def test_passes_exactly_at_the_tempo_threshold_and_fails_beyond() -> None:
+    assert evaluate_scorecard(TARGET, like(tempoBpm=122.0), thresholds=THRESHOLDS)["passed"] is True
+    assert evaluate_scorecard(TARGET, like(tempoBpm=122.01), thresholds=THRESHOLDS)["passed"] is False
+
+
+def test_passes_exactly_at_the_downbeat_threshold_and_fails_beyond() -> None:
+    assert evaluate_scorecard(TARGET, like(downbeatOffsetMs=30.0), thresholds=THRESHOLDS)["passed"] is True
+    assert evaluate_scorecard(TARGET, like(downbeatOffsetMs=30.01), thresholds=THRESHOLDS)["passed"] is False
+
+
+def test_resolves_a_half_time_reading_before_judging() -> None:
+    card = evaluate_scorecard(TARGET, like(tempoBpm=60.0), thresholds=THRESHOLDS)
+
+    assert card["passed"] is True, (
+        "a musically-correct half-time reading was scored as a failure; octave resolution "
+        "must run before the delta is computed"
+    )
+
+
+def test_a_meter_mismatch_fails_even_when_all_else_is_perfect() -> None:
+    assert evaluate_scorecard(TARGET, like(meter="6/8"), thresholds=THRESHOLDS)["passed"] is False
+
+
+def test_a_zero_fingerprint_scores_zero_not_nan() -> None:
+    """A track with no detectable downbeats yields an all-zero fingerprint. That
+    must fail the gate, not produce a NaN that propagates into a stored score."""
+    assert cosine_similarity([0.0] * LENGTH, [0.0] * LENGTH) == 0.0
+
+    card = evaluate_scorecard(
+        like(grooveFingerprint=[0.0] * LENGTH),
+        like(grooveFingerprint=[0.0] * LENGTH),
+        thresholds=THRESHOLDS,
+    )
+    assert card["passed"] is False, (
+        "two undetectable-groove tracks scored as a match; the gate would pass a song "
+        "whose rhythm was never measured"
+    )
+
+
+def test_rejects_a_wrong_length_fingerprint() -> None:
+    with pytest.raises(ValueError, match="fingerprint length"):
+        evaluate_scorecard(TARGET, like(grooveFingerprint=[1.0, 2.0]), thresholds=THRESHOLDS)
+```
+
+- [ ] **Step 2: Run them to verify they fail**
+
+Run: `uv run --package pycore pytest libs/pycore -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'pycore'`.
+
+- [ ] **Step 3: Implement the shared package**
+
+`libs/pycore/pyproject.toml`:
+```toml
+[project]
+name = "pycore"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+# DELIBERATELY EMPTY. This package is shared by services/rhythm (torch 2.6.0+cpu)
+# and services/compose (torch 2.10.0+cu128), whose pins are mutually exclusive.
+# It stays importable from both only while it depends on nothing heavier than
+# the standard library. Adding numpy here would break that.
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "ruff", "mypy"]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers"]
+pythonpath = ["."]
+filterwarnings = ["error"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["pycore"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+```
+
+`libs/pycore/pycore/tempo.py`:
+```python
+"""Tempo octave resolution, shared by every Python service.
+
+Mirrors packages/core/src/tempo.ts. The TypeScript copy remains because it runs
+in the browser and the API layer where Python cannot reach; both are pinned by
+the same discriminating log-space case.
+"""
+
+from __future__ import annotations
+
+import math
+
+OCTAVE_FACTORS = (1.0, 2.0, 0.5, 3.0, 1.0 / 3.0)
+
+
+def resolve_octave(candidate: float, reference: float) -> float:
+    """Return whichever multiple of `candidate` sits closest to `reference` in
+    LOG space, so 70-vs-140 and 280-vs-140 both resolve to 140.
+
+    Log space, not linear: at a reference of 140, linear distance rates 70 (off
+    by 70) as worse than 200 (off by 60), when musically the half-time reading
+    is the near miss.
+    """
+    if candidate <= 0:
+        raise ValueError("resolve_octave: candidate must be positive")
+    if reference <= 0:
+        raise ValueError("resolve_octave: reference must be positive")
+
+    best, best_distance = candidate, math.inf
+    for factor in OCTAVE_FACTORS:
+        scaled = candidate * factor
+        distance = abs(math.log2(scaled / reference))
+        if distance < best_distance:
+            best, best_distance = scaled, distance
+    return best
+```
+
+`libs/pycore/pycore/scorecard.py`:
+```python
+"""The shipping gate, mirrored from packages/core/src/scorecard.ts.
+
+Thresholds are NOT defined here — they are passed in, loaded from
+packages/core/schema/constants.json. Mirrored logic survives when a test pins
+it; mirrored constants drift silently.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from pycore.tempo import resolve_octave
+
+GROOVE_FINGERPRINT_LENGTH = 192
+
+
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    if len(a) != len(b):
+        raise ValueError(f"cosine_similarity: length mismatch ({len(a)} vs {len(b)})")
+
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    # Zero rather than NaN: a silent NaN would propagate into a stored scorecard
+    # and fail the gate for a reason nobody could diagnose.
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+def evaluate_scorecard(
+    target: dict[str, Any], actual: dict[str, Any], *, thresholds: dict[str, float]
+) -> dict[str, Any]:
+    for name, m in (("target", target), ("actual", actual)):
+        if len(m["grooveFingerprint"]) != GROOVE_FINGERPRINT_LENGTH:
+            raise ValueError(
+                f"evaluate_scorecard: {name} fingerprint length "
+                f"{len(m['grooveFingerprint'])}, expected {GROOVE_FINGERPRINT_LENGTH}"
+            )
+
+    resolved = resolve_octave(actual["tempoBpm"], target["tempoBpm"])
+    tempo_delta = resolved - target["tempoBpm"]
+    downbeat_phase = abs(actual["downbeatOffsetMs"] - target["downbeatOffsetMs"])
+    meter_match = actual["meter"] == target["meter"]
+    groove = cosine_similarity(target["grooveFingerprint"], actual["grooveFingerprint"])
+
+    return {
+        "tempoDeltaBpm": tempo_delta,
+        "downbeatPhaseMs": downbeat_phase,
+        "meterMatch": meter_match,
+        "grooveCosine": groove,
+        "passed": (
+            abs(tempo_delta) <= thresholds["tempoDeltaBpm"]
+            and downbeat_phase <= thresholds["downbeatPhaseMs"]
+            and meter_match
+            and groove >= thresholds["grooveCosine"]
+        ),
+    }
+```
+
+- [ ] **Step 4: Migrate `services/rhythm` to the shared copy**
+
+Replace the body of `services/rhythm/rhythm/tempo.py`'s `resolve_octave` with a re-export:
+
+```python
+# Re-exported from the shared pure-Python package so there is ONE Python
+# definition. services/compose needs the same arithmetic and cannot import this
+# service (mutually exclusive torch pins), so the function moved to libs/pycore
+# rather than being copied a third time.
+from pycore.tempo import OCTAVE_FACTORS, resolve_octave
+
+__all__ = ["OCTAVE_FACTORS", "resolve_octave"]
+```
+
+Add `"pycore"` to `services/rhythm/pyproject.toml` dependencies with `[tool.uv.sources] pycore = { workspace = true }`, and add `libs/*` to the root workspace members.
+
+**Run `services/rhythm`'s full suite.** Its existing `test_tempo.py` already pins the discriminating log-space case, so a behavioural change would fail loudly. If anything shifts, stop and report rather than adjusting a test — that suite is merged and green.
+
+- [ ] **Step 5: Write the failing test for remote verification**
+
+`services/compose/tests/test_verify.py`:
+```python
+import pytest
+
+from compose.verify import AnalyzerUnavailable, verify_against
+
+LENGTH = 192
+PROFILE = {
+    "tempoBpm": 120.0, "meter": "4/4", "downbeatOffsetMs": 0.0,
+    "grooveFingerprint": [0.5] * LENGTH,
+}
+
+
+class FakeAnalyzer:
+    """Stands in for the DEPLOYED mixzen-rhythm Modal function."""
+
+    def __init__(self, returns: dict) -> None:
+        self.returns = returns
+        self.calls = 0
+
+    def analyze(self, audio: bytes, taxonomy: list[dict]) -> dict:
+        self.calls += 1
+        return self.returns
+
+
+class BrokenAnalyzer:
+    def analyze(self, audio: bytes, taxonomy: list[dict]) -> dict:
+        raise ConnectionError("mixzen-rhythm unreachable")
+
+
+def test_a_matching_generation_passes() -> None:
+    card = verify_against(PROFILE, b"audio", analyzer=FakeAnalyzer(PROFILE), taxonomy=[])
+
+    assert card["passed"] is True
+
+
+def test_a_drifted_generation_fails_with_its_numbers() -> None:
+    drifted = {**PROFILE, "tempoBpm": 131.0}
+
+    card = verify_against(PROFILE, b"audio", analyzer=FakeAnalyzer(drifted), taxonomy=[])
+
+    assert card["passed"] is False
+    assert card["tempoDeltaBpm"] == pytest.approx(11.0), (
+        "the scorecard must report the actual deviation, not just a boolean; the user is "
+        "shown these numbers when no candidate passes"
+    )
+
+
+def test_an_unreachable_analyzer_is_not_a_failed_verification() -> None:
+    """Cannot-verify and verified-and-failed are different states. Collapsing
+    them would burn all three retry attempts on an infrastructure outage and
+    then tell the user their rhythm did not match."""
+    with pytest.raises(AnalyzerUnavailable):
+        verify_against(PROFILE, b"audio", analyzer=BrokenAnalyzer(), taxonomy=[])
+
+
+def test_the_analyzer_is_called_exactly_once() -> None:
+    analyzer = FakeAnalyzer(PROFILE)
+
+    verify_against(PROFILE, b"audio", analyzer=analyzer, taxonomy=[])
+
+    assert analyzer.calls == 1, "verification made more than one remote call per attempt"
+```
+
+- [ ] **Step 6: Implement verification**
+
+`services/compose/compose/verify.py`:
+```python
+"""Re-analyse generated audio and score it against the target rhythm.
+
+The analyzer is REMOTE. services/compose cannot import services/rhythm - their
+torch pins are mutually exclusive, which is why they are separate Modal images -
+so verification calls the deployed mixzen-rhythm function. The Protocol keeps
+that out of CI entirely.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from pycore.scorecard import evaluate_scorecard
+
+from compose.settings import THRESHOLDS
+
+
+class AnalyzerUnavailable(RuntimeError):
+    """The generated audio could NOT be analysed. Distinct from a failed
+    verification: burning retry attempts on an outage, then reporting a rhythm
+    mismatch, would be wrong twice over."""
+
+
+class RhythmAnalyzer(Protocol):
+    def analyze(self, audio: bytes, taxonomy: list[dict[str, Any]]) -> dict[str, Any]: ...
+
+
+def verify_against(
+    target: dict[str, Any],
+    audio: bytes,
+    *,
+    analyzer: RhythmAnalyzer,
+    taxonomy: list[dict[str, Any]],
+) -> dict[str, Any]:
+    try:
+        actual = analyzer.analyze(audio, taxonomy)
+    except Exception as cause:  # noqa: BLE001 - any failure means "not verified"
+        raise AnalyzerUnavailable(
+            f"could not analyse generated audio: {cause}. This is an infrastructure "
+            "failure, not a rhythm mismatch, and must not consume a retry attempt."
+        ) from cause
+
+    return evaluate_scorecard(target, actual, thresholds=THRESHOLDS)
+```
+
+- [ ] **Step 7: Run every suite and commit**
+
+```bash
+uv run --package pycore pytest libs/pycore -q
+uv run --package rhythm pytest services/rhythm -q      # must still be 130 passed
+uv run --package compose pytest services/compose -q
+git add -A && git commit -m "feat: share tempo and scorecard logic via libs/pycore"
+```
+
+---
+
+### Task C9: The retry ladder
+
+**Files:**
+- Create: `services/compose/compose/loop.py`
+- Test: `services/compose/tests/test_loop.py`
+
+**Interfaces:**
+- Consumes: `compose.params`, `compose.verify`, `compose.settings`, `compose.schedule`.
+- Produces: `Candidate`, `ComposeResult`, `MusicGenerator` (Protocol), `compose_with_verification(...) -> ComposeResult`.
+
+**C2 must be complete before this task.** The ladder raises `cover_noise_strength`, which truncates the schedule unless a pinned timestep list is supplied — so the compensation strategy has to exist before the thing that depends on it.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/compose/tests/test_loop.py`:
+```python
+import pytest
+
+from compose.loop import compose_with_verification
+from compose.settings import BLEND_INITIAL, BLEND_MAX, MAX_GENERATION_ATTEMPTS
+
+LENGTH = 192
+PROFILE = {
+    "tempoBpm": 120.0, "meter": "4/4", "downbeatOffsetMs": 0.0,
+    "grooveFingerprint": [0.5] * LENGTH,
+}
+REQUEST = {"language": "en", "durationSec": 90, "instrumental": False}
+
+
+class ScriptedGenerator:
+    """Returns audio and records the params it was called with."""
+
+    def __init__(self) -> None:
+        self.params: list[dict] = []
+
+    def generate(self, params: dict) -> bytes:
+        self.params.append(params)
+        return f"audio-{len(self.params)}".encode()
+
+
+class ScriptedAnalyzer:
+    """Returns a scripted profile per attempt, so a run can be made to fail
+    then succeed."""
+
+    def __init__(self, profiles: list[dict]) -> None:
+        self.profiles = profiles
+        self.index = 0
+
+    def analyze(self, audio: bytes, taxonomy: list[dict]) -> dict:
+        profile = self.profiles[min(self.index, len(self.profiles) - 1)]
+        self.index += 1
+        return profile
+
+
+def drifted(bpm: float) -> dict:
+    return {**PROFILE, "tempoBpm": bpm}
+
+
+def test_a_passing_first_attempt_stops_immediately() -> None:
+    generator = ScriptedGenerator()
+
+    result = compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l",
+        generator=generator, analyzer=ScriptedAnalyzer([PROFILE]), taxonomy=[],
+    )
+
+    assert result.best.scorecard["passed"] is True
+    assert len(generator.params) == 1, (
+        f"{len(generator.params)} generations ran when the first already passed; "
+        "each one is a full GPU call"
+    )
+
+
+def test_the_blend_climbs_on_each_failure() -> None:
+    generator = ScriptedGenerator()
+
+    compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l", generator=generator,
+        analyzer=ScriptedAnalyzer([drifted(140.0)]), taxonomy=[],
+    )
+
+    blends = [p["cover_noise_strength"] for p in generator.params]
+    assert blends == sorted(blends), f"blend did not climb monotonically: {blends}"
+    assert blends[0] == pytest.approx(BLEND_INITIAL)
+    assert max(blends) <= BLEND_MAX
+
+
+def test_the_step_count_is_held_constant_as_the_blend_climbs() -> None:
+    """The whole reason C2 exists. Raising cover_noise_strength truncates the
+    schedule, so without a pinned timestep list the loop would cut the steps
+    that produce quality on every retry - degrading output precisely when it is
+    trying to improve it."""
+    generator = ScriptedGenerator()
+
+    compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l", generator=generator,
+        analyzer=ScriptedAnalyzer([drifted(140.0)]), taxonomy=[],
+    )
+
+    step_counts = [len(p["timesteps"]) - 1 for p in generator.params]
+    assert len(set(step_counts)) == 1, (
+        f"executed step counts differ across attempts: {step_counts}. The retry ladder is "
+        "silently reducing quality as it raises adherence."
+    )
+
+
+def test_the_seed_is_pinned_across_attempts() -> None:
+    """Otherwise each rung varies strength AND seed, and the comparison between
+    attempts measures nothing."""
+    generator = ScriptedGenerator()
+
+    compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l", generator=generator,
+        analyzer=ScriptedAnalyzer([drifted(140.0)]), taxonomy=[], seed=4242,
+    )
+
+    seeds = {p["seed"] for p in generator.params}
+    assert seeds == {4242}, f"seed varied across attempts: {seeds}"
+
+
+def test_it_stops_at_the_attempt_cap() -> None:
+    generator = ScriptedGenerator()
+
+    result = compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l", generator=generator,
+        analyzer=ScriptedAnalyzer([drifted(200.0)]), taxonomy=[],
+    )
+
+    assert len(generator.params) == MAX_GENERATION_ATTEMPTS
+    assert result.best.scorecard["passed"] is False
+    assert len(result.candidates) == MAX_GENERATION_ATTEMPTS, (
+        "every candidate must be kept; the user is shown all of them with their scores "
+        "when none passes"
+    )
+
+
+def test_the_best_failing_candidate_is_chosen_by_a_defined_order() -> None:
+    """When nothing passes, 'best' must be deterministic and defensible rather
+    than 'whichever was last'."""
+    generator = ScriptedGenerator()
+
+    result = compose_with_verification(
+        REQUEST, PROFILE, caption="c", lyrics="l", generator=generator,
+        analyzer=ScriptedAnalyzer([drifted(190.0), drifted(126.0), drifted(180.0)]),
+        taxonomy=[],
+    )
+
+    assert result.best.attempt == 2, (
+        f"attempt {result.best.attempt} was chosen; attempt 2 had the smallest tempo "
+        "deviation and should win"
+    )
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package compose pytest services/compose/tests/test_loop.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'compose.loop'`.
+
+- [ ] **Step 3: Implement**
+
+`services/compose/compose/loop.py`:
+```python
+"""Generate, verify, and retry with rising reference adherence.
+
+Three invariants this loop must hold, each learned the hard way:
+  - The executed step count stays CONSTANT as the blend rises. Raising
+    cover_noise_strength truncates the schedule, so without the pinned
+    timesteps from compose.schedule every retry would quietly cut quality.
+  - The seed stays FIXED across attempts. ACE-Step's use_random_seed defaults
+    to True and ignores the seed entirely; with it varying, each rung would
+    change two things at once and the comparison would mean nothing.
+  - An analyzer outage does NOT consume an attempt. Cannot-verify and
+    verified-and-failed are different states.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from compose.params import build_generation_params
+from compose.settings import BLEND_INITIAL, BLEND_MAX, BLEND_STEP, MAX_GENERATION_ATTEMPTS
+from compose.verify import RhythmAnalyzer, verify_against
+
+DEFAULT_TARGET_STEPS = 60
+
+
+class MusicGenerator(Protocol):
+    def generate(self, params: dict[str, Any]) -> bytes: ...
+
+
+@dataclass(frozen=True)
+class Candidate:
+    attempt: int
+    audio: bytes
+    blend: float
+    scorecard: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ComposeResult:
+    best: Candidate
+    candidates: list[Candidate]
+
+
+def next_blend(current: float) -> float:
+    """Mirrors @repo/core's nextBlend: saturating, so the ladder terminates."""
+    return min(current + BLEND_STEP, BLEND_MAX)
+
+
+def _rank(candidate: Candidate) -> tuple[int, float, float]:
+    """Ordering for 'best'. Passing beats failing; among failures, prefer the
+    closest tempo, then the strongest groove match. Defined explicitly so the
+    choice is deterministic and defensible rather than 'whichever ran last'.
+    """
+    card = candidate.scorecard
+    return (
+        1 if card["passed"] else 0,
+        -abs(card["tempoDeltaBpm"]),
+        card["grooveCosine"],
+    )
+
+
+def compose_with_verification(
+    request: dict[str, Any],
+    target: dict[str, Any] | None,
+    *,
+    caption: str,
+    lyrics: str,
+    generator: MusicGenerator,
+    analyzer: RhythmAnalyzer,
+    taxonomy: list[dict[str, Any]],
+    src_audio: str | None = None,
+    seed: int | None = None,
+    target_steps: int = DEFAULT_TARGET_STEPS,
+) -> ComposeResult:
+    if target is None:
+        # No rhythm to match: generate once and return it unscored. The
+        # verification loop exists to honour an uploaded rhythm; without one
+        # there is nothing to be faithful to.
+        params = build_generation_params(
+            caption=caption, lyrics=lyrics, request=request, profile=None,
+            blend=BLEND_INITIAL, target_steps=target_steps, src_audio=None, seed=seed,
+        )
+        audio = generator.generate(params)
+        unscored = Candidate(attempt=1, audio=audio, blend=BLEND_INITIAL, scorecard={
+            "tempoDeltaBpm": 0.0, "downbeatPhaseMs": 0.0, "meterMatch": True,
+            "grooveCosine": 1.0, "passed": True,
+        })
+        return ComposeResult(best=unscored, candidates=[unscored])
+
+    blend = BLEND_INITIAL
+    candidates: list[Candidate] = []
+
+    for attempt in range(1, MAX_GENERATION_ATTEMPTS + 1):
+        params = build_generation_params(
+            caption=caption, lyrics=lyrics, request=request, profile=target,
+            blend=blend, target_steps=target_steps, src_audio=src_audio, seed=seed,
+        )
+        audio = generator.generate(params)
+
+        # An AnalyzerUnavailable propagates: it is an outage, not a rhythm
+        # mismatch, and must not silently consume the remaining attempts.
+        scorecard = verify_against(target, audio, analyzer=analyzer, taxonomy=taxonomy)
+        candidates.append(Candidate(attempt=attempt, audio=audio, blend=blend, scorecard=scorecard))
+
+        if scorecard["passed"]:
+            break
+        blend = next_blend(blend)
+
+    return ComposeResult(best=max(candidates, key=_rank), candidates=candidates)
+```
+
+- [ ] **Step 4: Run the tests and commit**
+
+Run: `uv run --package compose pytest services/compose/tests/test_loop.py -q`
+Expected: PASS — 6 passed.
+
+```bash
+git add -A && git commit -m "feat(compose): add the verify-and-retry ladder"
+```
+
+---
+
+*Tasks C10–C11 follow: Modal deployment with the seed-reproducibility
+calibration, and the CI guards including the assertion-message meta-test.*
