@@ -737,7 +737,554 @@ uncalibrated service reaches production. The Phase 1b exit criteria require
 
 ---
 
-*Tasks C3–C11 follow: shared constants emitted from `packages/core`, the
-GenerationParams mapping with signature validation, caption synthesis, lyrics,
-moderation, remote verification, the retry ladder, Modal deployment, and the CI
-guards.*
+### Task C3: One source of truth for the thresholds
+
+**Files:**
+- Modify: `packages/core/scripts/emit-schema.ts`, `packages/core/src/schema-drift.test.ts`
+- Create: `packages/core/schema/constants.json` (generated, committed)
+- Modify: `services/compose/compose/settings.py`
+- Test: `services/compose/tests/test_settings.py`
+
+**Interfaces:**
+- Consumes: `packages/core/src/constants.ts`.
+- Produces: `THRESHOLDS`, `BLEND_INITIAL`, `BLEND_STEP`, `BLEND_MAX`, `MAX_GENERATION_ATTEMPTS`, `MIN_DURATION_SEC`, `MAX_DURATION_SEC` in Python, **loaded from the emitted file, never retyped**.
+
+Plan 1a mirrored `resolveTempoOctave` in both languages and kept the twins honest with a discriminating test. That works for *logic*. It does not work for *constants*: a mistyped `0.80` reads perfectly and drifts silently. So the numbers are emitted from TypeScript and loaded by Python, and only the comparison logic is mirrored.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/compose/tests/test_settings.py`:
+```python
+"""The thresholds are emitted from packages/core, never retyped here.
+
+A mistyped constant reads perfectly and drifts silently — unlike mirrored
+logic, which a discriminating test can pin. These tests assert the numbers
+arrived, not that someone typed them correctly.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from compose import settings
+
+EMITTED = (
+    Path(__file__).parent.parent.parent.parent
+    / "packages"
+    / "core"
+    / "schema"
+    / "constants.json"
+)
+
+
+def test_the_emitted_file_exists() -> None:
+    assert EMITTED.exists(), (
+        f"{EMITTED} is missing. Run `pnpm --filter @repo/core run schema:emit`. "
+        "Without it this service would have to retype the thresholds, which is exactly "
+        "the drift this task exists to prevent."
+    )
+
+
+def test_thresholds_match_the_emitted_source() -> None:
+    emitted = json.loads(EMITTED.read_text(encoding="utf-8"))
+
+    assert settings.THRESHOLDS["tempoDeltaBpm"] == emitted["verificationThresholds"]["tempoDeltaBpm"]
+    assert settings.THRESHOLDS["grooveCosine"] == emitted["verificationThresholds"]["grooveCosine"], (
+        "the groove-cosine gate differs between TypeScript and Python; the same song "
+        "would ship in one language and be rejected in the other"
+    )
+
+
+def test_blend_ladder_terminates() -> None:
+    """Mirrors @repo/core's nextBlend proof. If BLEND_STEP were emitted as 0
+    the retry loop would spin at the same strength for every attempt."""
+    assert settings.BLEND_STEP > 0, "a zero blend step makes every retry identical"
+    assert settings.BLEND_MAX > settings.BLEND_INITIAL, (
+        "the ladder cannot climb; the retry loop would never increase adherence"
+    )
+
+
+def test_attempt_cap_is_bounded() -> None:
+    assert 1 <= settings.MAX_GENERATION_ATTEMPTS <= 5, (
+        f"MAX_GENERATION_ATTEMPTS is {settings.MAX_GENERATION_ATTEMPTS}; each attempt is a "
+        "full GPU generation, so an unbounded cap is an unbounded bill"
+    )
+
+
+def test_nothing_is_hardcoded_in_settings() -> None:
+    """Guards the intent, not just the values."""
+    source = (Path(settings.__file__)).read_text(encoding="utf-8")
+
+    assert "0.80" not in source and "0.8," not in source, (
+        "a threshold literal appears in settings.py; these must be loaded from "
+        "packages/core/schema/constants.json so they cannot drift"
+    )
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package compose pytest services/compose/tests/test_settings.py -q`
+Expected: FAIL — the emitted file does not exist and `settings.THRESHOLDS` is undefined.
+
+- [ ] **Step 3: Emit the constants from TypeScript**
+
+Append to `packages/core/scripts/emit-schema.ts`:
+```ts
+import {
+  BLEND_INITIAL,
+  BLEND_MAX,
+  BLEND_STEP,
+  MAX_DURATION_SEC,
+  MAX_GENERATION_ATTEMPTS,
+  MIN_DURATION_SEC,
+  VERIFICATION_THRESHOLDS,
+} from '../src/constants.ts';
+
+// Emitted so the Python services LOAD these rather than retyping them. Mirrored
+// logic can be pinned by a discriminating test; a mistyped constant cannot.
+writeFileSync(
+  join(OUT, 'constants.json'),
+  `${JSON.stringify(
+    {
+      verificationThresholds: VERIFICATION_THRESHOLDS,
+      blendInitial: BLEND_INITIAL,
+      blendStep: BLEND_STEP,
+      blendMax: BLEND_MAX,
+      maxGenerationAttempts: MAX_GENERATION_ATTEMPTS,
+      minDurationSec: MIN_DURATION_SEC,
+      maxDurationSec: MAX_DURATION_SEC,
+    },
+    null,
+    2,
+  )}\n`,
+  'utf8',
+);
+console.log('wrote schema/constants.json');
+```
+
+Extend `packages/core/src/schema-drift.test.ts` with a case asserting the committed `constants.json` matches the current `constants.ts` values, so this file is guarded exactly like the four JSON Schemas.
+
+- [ ] **Step 4: Load them in Python**
+
+Append to `services/compose/compose/settings.py`:
+```python
+import json
+from pathlib import Path
+from typing import Any
+
+# Emitted by `pnpm --filter @repo/core run schema:emit` from
+# packages/core/src/constants.ts. Loaded rather than retyped: these numbers
+# decide whether a generated song ships, and a mistyped literal would diverge
+# from the TypeScript gate silently, in a direction nobody would notice until
+# songs started passing in one language and failing in the other.
+_CONSTANTS_PATH = (
+    Path(__file__).resolve().parents[3] / "packages" / "core" / "schema" / "constants.json"
+)
+
+
+def _load_constants() -> dict[str, Any]:
+    try:
+        return json.loads(_CONSTANTS_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:  # pragma: no cover - exercised by the test above
+        raise RuntimeError(
+            f"{_CONSTANTS_PATH} is missing. Run `pnpm --filter @repo/core run schema:emit`."
+        ) from exc
+
+
+_C = _load_constants()
+
+THRESHOLDS: dict[str, float] = _C["verificationThresholds"]
+BLEND_INITIAL: float = _C["blendInitial"]
+BLEND_STEP: float = _C["blendStep"]
+BLEND_MAX: float = _C["blendMax"]
+MAX_GENERATION_ATTEMPTS: int = _C["maxGenerationAttempts"]
+MIN_DURATION_SEC: int = _C["minDurationSec"]
+MAX_DURATION_SEC: int = _C["maxDurationSec"]
+```
+
+- [ ] **Step 5: Run both suites and commit**
+
+```bash
+pnpm --filter @repo/core run schema:emit && pnpm --filter @repo/core test
+uv run --package compose pytest services/compose -q
+git add -A && git commit -m "feat(compose): load verification thresholds emitted from @repo/core"
+```
+
+---
+
+### Task C4: GenerationParams mapping, validated against the installed signature
+
+**Files:**
+- Create: `services/compose/compose/params.py`
+- Test: `services/compose/tests/test_params.py`
+
+**Interfaces:**
+- Consumes: `compose.settings`, `compose.schedule`.
+- Produces: `build_generation_params(*, caption, lyrics, request, profile, blend, target_steps) -> dict[str, object]` and `assert_params_supported(params, known_fields) -> None`.
+
+**`generate_music` silently drops kwargs it does not recognise**, logging a warning rather than raising. A misspelled parameter, or one removed by a pin bump, will not fail — generation proceeds on defaults and the output is quietly worse. `assert_params_supported` closes that: the caller passes the field names of the *installed* dataclass, and an unknown key raises.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/compose/tests/test_params.py`:
+```python
+import pytest
+
+from compose.params import assert_params_supported, build_generation_params
+from compose.settings import BLEND_INITIAL
+
+PROFILE = {
+    "tempoBpm": 118.0,
+    "meter": "4/4",
+    "label": "amapiano",
+    "swingRatio": 0.5,
+}
+REQUEST = {"language": "en", "durationSec": 90, "instrumental": False}
+
+# The subset of ACE-Step 1.5's GenerationParams this service uses. The real
+# field set is read from the installed dataclass at runtime.
+KNOWN = frozenset(
+    {
+        "task_type", "caption", "lyrics", "instrumental", "vocal_language",
+        "bpm", "timesignature", "duration", "inference_steps", "guidance_scale",
+        "seed", "shift", "src_audio", "cover_noise_strength", "audio_cover_strength",
+        "thinking", "timesteps",
+    }
+)
+
+
+def test_uses_cover_not_text2music() -> None:
+    """text2music's behaviour under reference conditioning depends on an
+    undocumented internal re-dispatch; cover behaves identically on either
+    reading of the source."""
+    params = build_generation_params(
+        caption="amapiano, 118 bpm", lyrics="[Verse]\nhello", request=REQUEST,
+        profile=PROFILE, blend=BLEND_INITIAL, target_steps=60,
+    )
+
+    assert params["task_type"] == "cover", (
+        f"task_type is {params['task_type']!r}; under text2music the strength ladder "
+        "may be neutralised and every retry would produce identical conditioning"
+    )
+
+
+def test_passes_the_rhythm_as_src_audio_not_reference_audio() -> None:
+    params = build_generation_params(
+        caption="c", lyrics="l", request=REQUEST, profile=PROFILE,
+        blend=BLEND_INITIAL, target_steps=60, src_audio="/tmp/rhythm.wav",
+    )
+
+    assert params["src_audio"] == "/tmp/rhythm.wav"
+    assert "reference_audio" not in params, (
+        "reference_audio is a different parameter that defaults to 30s of silence; "
+        "only src_audio feeds the latents under cover"
+    )
+
+
+def test_pins_the_schedule_so_truncation_cannot_fire() -> None:
+    params = build_generation_params(
+        caption="c", lyrics="l", request=REQUEST, profile=PROFILE,
+        blend=0.65, target_steps=60,
+    )
+
+    assert len(params["timesteps"]) - 1 == 60, (
+        "the pinned schedule does not carry the full step count; raising the blend "
+        "would silently cut the steps that produce quality"
+    )
+    assert params["timesteps"][0] == pytest.approx(1.0 - 0.65, abs=1e-9)
+
+
+def test_maps_meter_to_the_integer_timesignature_ace_step_expects() -> None:
+    for meter, expected in (("4/4", 4), ("3/4", 3), ("6/8", 6), ("2/4", 2)):
+        params = build_generation_params(
+            caption="c", lyrics="l", request=REQUEST,
+            profile={**PROFILE, "meter": meter}, blend=BLEND_INITIAL, target_steps=60,
+        )
+        assert params["timesignature"] == expected, (
+            f"meter {meter} mapped to {params['timesignature']}, expected {expected}"
+        )
+
+
+def test_a_meter_ace_step_cannot_express_is_omitted_not_guessed() -> None:
+    """ACE-Step accepts only 2, 3, 4 and 6. 7/8 and 16-beat have no
+    representation; sending a wrong one is worse than sending none."""
+    params = build_generation_params(
+        caption="c", lyrics="l", request=REQUEST,
+        profile={**PROFILE, "meter": "7/8"}, blend=BLEND_INITIAL, target_steps=60,
+    )
+
+    assert "timesignature" not in params or params["timesignature"] is None, (
+        "7/8 was coerced to a time signature ACE-Step can express; the model would be "
+        "told the wrong meter, and the verification gate would then reject its own request"
+    )
+
+
+def test_unknown_parameters_raise_rather_than_being_dropped() -> None:
+    """generate_music filters kwargs by introspection and drops unknowns with
+    only a log warning. A pin bump that renames a field would degrade output
+    silently rather than failing."""
+    with pytest.raises(ValueError, match="not accepted by the installed"):
+        assert_params_supported({"caption": "x", "cover_strenth": 0.5}, KNOWN)
+
+
+def test_supported_parameters_pass() -> None:
+    assert_params_supported({"caption": "x", "task_type": "cover"}, KNOWN)
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package compose pytest services/compose/tests/test_params.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'compose.params'`.
+
+- [ ] **Step 3: Implement**
+
+`services/compose/compose/params.py`:
+```python
+"""Map a rhythm profile plus user intent onto ACE-Step 1.5 GenerationParams.
+
+Two upstream behaviours shape this module:
+
+  - `generate_music` filters its kwargs by introspecting the handler signature
+    and DROPS unrecognised ones with only a log warning. A typo or a renamed
+    field therefore degrades output instead of failing, so every parameter dict
+    is checked against the installed field set before the call.
+  - Under `task_type="cover"`, `cover_noise_strength` truncates the diffusion
+    schedule. We pass an explicit pinned `timesteps` list so that truncation is
+    a no-op — see compose/schedule.py.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from compose.schedule import pinned_timesteps
+
+# ACE-Step's timesignature accepts only these integers: 2 -> 2/4, 3 -> 3/4,
+# 4 -> 4/4, 6 -> 6/8. Meters outside this set are OMITTED rather than coerced —
+# telling the model 4/4 for a 7/8 rhythm would make the verification gate
+# reject a song generated exactly as instructed.
+_TIME_SIGNATURE: dict[str, int] = {"2/4": 2, "3/4": 3, "4/4": 4, "6/8": 6}
+
+
+def assert_params_supported(params: dict[str, Any], known_fields: Iterable[str]) -> None:
+    unknown = set(params) - set(known_fields)
+    if unknown:
+        raise ValueError(
+            f"{sorted(unknown)} not accepted by the installed GenerationParams. "
+            "generate_music would drop these silently and generate on defaults, so this "
+            "is raised instead. Check the pinned ACE-Step commit for a renamed field."
+        )
+
+
+def build_generation_params(
+    *,
+    caption: str,
+    lyrics: str,
+    request: dict[str, Any],
+    profile: dict[str, Any] | None,
+    blend: float,
+    target_steps: int,
+    src_audio: str | None = None,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        # cover, not text2music: text2music's behaviour under reference
+        # conditioning depends on an undocumented internal re-dispatch.
+        "task_type": "cover",
+        "caption": caption,
+        "lyrics": lyrics,
+        "instrumental": bool(request.get("instrumental", False)),
+        "vocal_language": request["language"],
+        "duration": float(request["durationSec"]),
+        "inference_steps": target_steps,
+        "timesteps": pinned_timesteps(cover_noise_strength=blend, target_steps=target_steps),
+        "cover_noise_strength": blend,
+        # The LM planner is skipped for cover, so chain-of-thought captioning
+        # would not run even if enabled. Disabled explicitly so the behaviour is
+        # stated rather than inherited.
+        "thinking": False,
+    }
+
+    if src_audio is not None:
+        params["src_audio"] = src_audio
+    if seed is not None:
+        params["seed"] = seed
+
+    if profile:
+        params["bpm"] = int(round(profile["tempoBpm"]))
+        signature = _TIME_SIGNATURE.get(profile["meter"])
+        if signature is not None:
+            params["timesignature"] = signature
+
+    return params
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package compose pytest services/compose/tests/test_params.py -q`
+Expected: PASS — 7 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat(compose): map rhythm profiles onto validated GenerationParams"
+```
+
+---
+
+### Task C5: Caption synthesis
+
+**Files:**
+- Create: `services/compose/compose/caption.py`
+- Test: `services/compose/tests/test_caption.py`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `caption_from(profile, *, prompt=None, title=None) -> str`.
+
+Under `cover` the LM planner is skipped, so no chain-of-thought caption rewriting happens. Whatever this function produces is what the model sees.
+
+- [ ] **Step 1: Write the failing test**
+
+`services/compose/tests/test_caption.py`:
+```python
+import pytest
+
+from compose.caption import MAX_CAPTION_CHARS, caption_from
+
+PROFILE = {"tempoBpm": 117.6, "meter": "4/4", "label": "amapiano", "labelConfidence": 0.81}
+
+
+def test_names_the_rhythm_when_one_was_recognised() -> None:
+    caption = caption_from(PROFILE)
+
+    assert "amapiano" in caption, (
+        "the recognised rhythm is missing from the caption; under cover the LM planner "
+        "is skipped, so this string is the model's only stylistic direction"
+    )
+
+
+def test_includes_a_rounded_tempo() -> None:
+    assert "118 bpm" in caption_from(PROFILE), (
+        "tempo is absent or unrounded; 117.6 bpm reads as false precision to a text encoder"
+    )
+
+
+def test_omits_the_rhythm_name_when_confidence_is_low() -> None:
+    """A low-confidence naming is a rejected guess, not a fact. Asserting it in
+    the caption would steer generation toward a rhythm we do not believe."""
+    unsure = {**PROFILE, "label": "gnawa", "labelConfidence": 0.06}
+
+    assert "gnawa" not in caption_from(unsure)
+
+
+def test_user_prompt_leads_when_supplied() -> None:
+    caption = caption_from(PROFILE, prompt="melancholy, sparse, night drive")
+
+    assert caption.startswith("melancholy, sparse, night drive"), (
+        "the user's own words were not given priority; the profile should colour their "
+        "intent, not replace it"
+    )
+
+
+def test_falls_back_to_the_title_when_there_is_no_prompt() -> None:
+    assert "Nightfall" in caption_from(PROFILE, title="Nightfall")
+
+
+def test_is_bounded() -> None:
+    """ACE-Step documents caption as < 512 characters."""
+    caption = caption_from(PROFILE, prompt="x " * 600)
+
+    assert len(caption) <= MAX_CAPTION_CHARS, (
+        f"caption is {len(caption)} chars, over the {MAX_CAPTION_CHARS} ACE-Step accepts; "
+        "the tail would be silently truncated, possibly cutting the rhythm name"
+    )
+
+
+def test_survives_a_profile_with_no_naming_at_all() -> None:
+    bare = {"tempoBpm": 90.0, "meter": "6/8", "label": None, "labelConfidence": 0.0}
+
+    caption = caption_from(bare)
+
+    assert "90 bpm" in caption and caption.strip() != ""
+```
+
+- [ ] **Step 2: Run it to verify it fails**
+
+Run: `uv run --package compose pytest services/compose/tests/test_caption.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'compose.caption'`.
+
+- [ ] **Step 3: Implement**
+
+`services/compose/compose/caption.py`:
+```python
+"""Turn a RhythmProfile plus user intent into ACE-Step's caption string.
+
+Under task_type="cover" the LM planner is skipped entirely, so there is no
+chain-of-thought caption rewriting downstream. What this function returns is
+exactly what conditions the model.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+MAX_CAPTION_CHARS = 512
+
+# Below this, a naming is a rejected guess rather than a belief. Asserting it
+# would steer generation toward a rhythm the classifier explicitly declined to
+# claim. Mirrors the zero-shot floor's intent, not its exact value: that one
+# scales with taxonomy size, this one is about what we are willing to state.
+MIN_LABEL_CONFIDENCE = 0.35
+
+
+def caption_from(
+    profile: dict[str, Any],
+    *,
+    prompt: str | None = None,
+    title: str | None = None,
+) -> str:
+    parts: list[str] = []
+
+    if prompt and prompt.strip():
+        parts.append(prompt.strip())
+    elif title and title.strip():
+        parts.append(title.strip())
+
+    label = profile.get("label")
+    if label and float(profile.get("labelConfidence", 0.0)) >= MIN_LABEL_CONFIDENCE:
+        parts.append(str(label))
+
+    tempo = profile.get("tempoBpm")
+    if tempo:
+        parts.append(f"{round(float(tempo))} bpm")
+
+    meter = profile.get("meter")
+    if meter and meter != "4/4":
+        # 4/4 is the overwhelming default; stating it adds tokens without
+        # adding information. Anything else is worth saying.
+        parts.append(str(meter))
+
+    caption = ", ".join(parts)
+    return caption[:MAX_CAPTION_CHARS].rstrip(", ")
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `uv run --package compose pytest services/compose/tests/test_caption.py -q`
+Expected: PASS — 7 passed.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A
+git commit -m "feat(compose): synthesise captions from rhythm profiles"
+```
+
+---
+
+*Tasks C6–C11 follow: lyrics via Claude, pre-GPU moderation, remote
+verification, the retry ladder, Modal deployment, and the CI guards.*
