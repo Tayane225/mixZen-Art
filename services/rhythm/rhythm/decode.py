@@ -9,7 +9,7 @@ import librosa
 import numpy as np
 import numpy.typing as npt
 
-MAX_DURATION_SEC = 600  # 10 minutes; the spec rejects anything longer.
+MAX_UPLOAD_DURATION_SEC = 600  # 10 minutes; the spec rejects anything longer.
 
 
 class UnsupportedAudioError(ValueError):
@@ -25,8 +25,8 @@ def decode(source: bytes | str | Path, target_sr: int) -> tuple[npt.NDArray[np.f
 
     if audio.size == 0:
         raise UnsupportedAudioError("decoded audio is empty")
-    if audio.size / sr > MAX_DURATION_SEC:
+    if audio.size / sr > MAX_UPLOAD_DURATION_SEC:
         raise UnsupportedAudioError(
-            f"audio is {audio.size / sr:.0f}s, longer than the {MAX_DURATION_SEC}s limit"
+            f"audio is {audio.size / sr:.0f}s, longer than the {MAX_UPLOAD_DURATION_SEC}s limit"
         )
     return audio.astype(np.float32, copy=False), int(sr)

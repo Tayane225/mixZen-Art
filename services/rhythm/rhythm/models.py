@@ -7,7 +7,7 @@ a long way from its cause.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -51,17 +51,24 @@ class RhythmProfile(Wire):
     normalised to zero.
     """
 
+    # allow_inf_nan=False on every float below closes the one place Pydantic and
+    # Zod genuinely disagree: Zod's z.number() is finite-only, but Pydantic's
+    # float defaults to allow_inf_nan=True. Left unset, a NaN here validates in
+    # Python, serialises as bare `NaN` (invalid JSON), and the TypeScript
+    # mirror rejects it on the wire.
     analyzer_version: str = Field(pattern=r"^rhythm@\d+\.\d+\.\d+$")
-    tempo_bpm: float = Field(gt=0)
-    tempo_confidence: float = Field(ge=0, le=1)
+    tempo_bpm: float = Field(gt=0, allow_inf_nan=False)
+    tempo_confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
     meter: Meter
-    downbeat_offset_ms: float
-    swing_ratio: float = Field(ge=0, le=1)
-    syncopation_index: float = Field(ge=0, le=1)
-    groove_fingerprint: list[float] = Field(
+    downbeat_offset_ms: float = Field(allow_inf_nan=False)
+    swing_ratio: float = Field(ge=0, le=1, allow_inf_nan=False)
+    syncopation_index: float = Field(ge=0, le=1, allow_inf_nan=False)
+    groove_fingerprint: list[Annotated[float, Field(allow_inf_nan=False)]] = Field(
         min_length=GROOVE_FINGERPRINT_LENGTH, max_length=GROOVE_FINGERPRINT_LENGTH
     )
-    embedding: list[float] = Field(min_length=CLAP_EMBEDDING_DIM, max_length=CLAP_EMBEDDING_DIM)
+    embedding: list[Annotated[float, Field(allow_inf_nan=False)]] = Field(
+        min_length=CLAP_EMBEDDING_DIM, max_length=CLAP_EMBEDDING_DIM
+    )
     label: str | None
-    label_confidence: float = Field(ge=0, le=1)
+    label_confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
     label_source: LabelSource

@@ -63,7 +63,7 @@ select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "PTH"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["rhythm", "train", "eval"]
+files = ["rhythm", "train", "eval", "modal_app.py"]
 
 [[tool.mypy.overrides]]
 module = ["librosa.*", "beat_this.*", "soundfile.*", "sklearn.*", "joblib.*", "soxr.*", "transformers.*", "modal.*"]

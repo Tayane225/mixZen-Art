@@ -6,3 +6,19 @@ dependencies = []
 
 [tool.uv.workspace]
 members = ["services/*"]
+
+[tool.pytest]
+# Pytest resolves config by walking up from the invocation path. Without this
+# table a bare `pytest` from the repo root finds THIS file, gets an empty
+# config, and loses services/rhythm's pythonpath and filterwarnings - so
+# collection fails and warnings-as-errors silently stops applying. Every task
+# in Plan 1a ran pytest with an explicit path, which is why this hid.
+testpaths = ["services/rhythm/tests"]
+pythonpath = ["services/rhythm"]
+addopts = ["-ra", "--strict-markers"]
+filterwarnings = [
+    "error",
+    "ignore:'aifc' is deprecated:DeprecationWarning:audioread.rawread",
+    "ignore:'audioop' is deprecated:DeprecationWarning:audioread.rawread",
+    "ignore:'sunau' is deprecated:DeprecationWarning:audioread.rawread",
+]

@@ -9,6 +9,15 @@ training. This set measures the three acceptance gates that actually matter:
 | Meter exact match | ≥ 80% |
 | Classifier macro-F1 | ≥ 0.70 |
 
+## Taxonomy
+
+`run_holdout.py` reads `audio_root / "taxonomy.json"` for the zero-shot text
+prompts. That file is generated from the twenty seed families in
+`packages/core/src/taxonomy.ts` by `pnpm --filter @repo/core run schema:emit`,
+which writes it to `packages/core/schema/taxonomy.json`. Copy or symlink that
+file into the audio corpus directory as `taxonomy.json` before running the
+holdout evaluation.
+
 ## Sourcing rules
 
 Every clip must be **openly licensed and recorded in `manifest.csv`** with its

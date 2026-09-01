@@ -110,7 +110,11 @@ def embed_audio(audio: npt.NDArray[np.float32], sr: int) -> npt.NDArray[np.float
 
     stacked = features.cpu().numpy().astype(np.float64)
     pooled = (stacked * weights[:, None]).sum(axis=0) / weights.sum()
-    assert pooled.shape == (CLAP_EMBEDDING_DIM,), f"unexpected CLAP dim {pooled.shape}"
+    if pooled.shape != (CLAP_EMBEDDING_DIM,):
+        raise ValueError(
+            f"CLAP audio features have shape {pooled.shape}, expected ({CLAP_EMBEDDING_DIM},); "
+            "audio and text embeddings must share a space for zero-shot matching to mean anything"
+        )
     return _l2(pooled)
 
 

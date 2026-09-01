@@ -15,6 +15,8 @@ image's commands.
 
 from __future__ import annotations
 
+from typing import Any
+
 import modal
 
 APP_NAME = "mixzen-rhythm"
@@ -64,7 +66,7 @@ weights = modal.Volume.from_name(WEIGHTS_VOLUME, create_if_missing=True)
     scaledown_window=120,
     volumes={"/weights": weights},
 )
-def analyze_profile(audio_bytes: bytes, taxonomy: list[dict]) -> dict:
+def analyze_profile(audio_bytes: bytes, taxonomy: list[dict[str, str]]) -> dict[str, Any]:
     """Analyse one upload. CPU only — no GPU is requested, because beat
     tracking and a 512-d embedding do not need one and every upload would
     otherwise pay GPU rates."""
@@ -81,7 +83,7 @@ def analyze_profile(audio_bytes: bytes, taxonomy: list[dict]) -> dict:
 
 
 @app.function(timeout=ANALYZE_PROFILE_TIMEOUT_SECONDS)
-def smoke() -> dict:
+def smoke() -> dict[str, Any]:
     """Run once in the real container before trusting this service.
 
     beat_this has NO upstream test CI — no Python-version matrix, no NumPy 2
