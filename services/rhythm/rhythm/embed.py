@@ -54,24 +54,38 @@ def _l2(vector: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
     return vector / norm if norm > 0 else vector
 
 
-def _fixed_windows(audio: npt.NDArray[np.float32]) -> list[npt.NDArray[np.float32]]:
-    """Deterministic, non-overlapping 10 s windows; the tail is zero-padded."""
-    if audio.size <= _WINDOW_SAMPLES:
-        padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
-        padded[: audio.size] = audio
-        return [padded]
+def _fixed_windows(
+    audio: npt.NDArray[np.float32],
+) -> tuple[list[npt.NDArray[np.float32]], npt.NDArray[np.float64]]:
+    """Deterministic 10s windows covering the whole clip, with the number of
+    NOVEL samples each contributes.
 
-    windows: list[npt.NDArray[np.float32]] = []
-    for start in range(0, audio.size, _WINDOW_SAMPLES):
-        chunk = audio[start : start + _WINDOW_SAMPLES]
-        if chunk.size < _WINDOW_SAMPLES:
-            if chunk.size < _WINDOW_SAMPLES // 4:
-                break  # a sliver of tail adds noise, not signal
-            padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
-            padded[: chunk.size] = chunk
-            chunk = padded
-        windows.append(chunk.astype(np.float32, copy=False))
-    return windows
+    The final window is aligned to the end of the clip rather than zero-padded,
+    so no audio is discarded and no window contains padding. But when the
+    natural remainder is small that window nearly duplicates its predecessor -
+    measured at 99.0% identical for a 4,801-sample remainder - and pooling at
+    equal weight would let 0.1s of new audio count for a quarter of the
+    embedding. Weighting by novel content makes each window's influence
+    proportional to what it actually adds, and varies continuously with clip
+    length instead of jumping at a threshold.
+    """
+    n = audio.size
+    window = _WINDOW_SAMPLES
+    if n <= window:
+        padded = np.zeros(window, dtype=np.float32)
+        padded[:n] = audio
+        return [padded], np.array([float(n)])
+
+    starts = list(range(0, n - window + 1, window))
+    weights = [float(window)] * len(starts)
+
+    covered = starts[-1] + window
+    if covered < n:
+        starts.append(n - window)
+        weights.append(float(n - covered))
+
+    windows = [audio[s : s + window].astype(np.float32, copy=False) for s in starts]
+    return windows, np.asarray(weights, dtype=np.float64)
 
 
 def embed_audio(audio: npt.NDArray[np.float32], sr: int) -> npt.NDArray[np.float64]:
@@ -84,7 +98,7 @@ def embed_audio(audio: npt.NDArray[np.float32], sr: int) -> npt.NDArray[np.float
         )
 
     model, processor = load_clap()
-    windows = _fixed_windows(audio.astype(np.float32, copy=False))
+    windows, weights = _fixed_windows(audio.astype(np.float32, copy=False))
 
     inputs = processor(
         audio=windows,  # NOT audios= — see the module docstring
@@ -94,7 +108,8 @@ def embed_audio(audio: npt.NDArray[np.float32], sr: int) -> npt.NDArray[np.float
     with torch.no_grad():
         features = _as_vector(model.get_audio_features(**inputs))
 
-    pooled = features.mean(dim=0).cpu().numpy().astype(np.float64)
+    stacked = features.cpu().numpy().astype(np.float64)
+    pooled = (stacked * weights[:, None]).sum(axis=0) / weights.sum()
     assert pooled.shape == (CLAP_EMBEDDING_DIM,), f"unexpected CLAP dim {pooled.shape}"
     return _l2(pooled)
 
@@ -109,4 +124,9 @@ def embed_texts(texts: Sequence[str]) -> npt.NDArray[np.float64]:
         features = _as_vector(model.get_text_features(**inputs))
 
     matrix = features.cpu().numpy().astype(np.float64)
+    if matrix.shape[1] != CLAP_EMBEDDING_DIM:
+        raise ValueError(
+            f"CLAP text features have dimension {matrix.shape[1]}, expected {CLAP_EMBEDDING_DIM}; "
+            "audio and text embeddings must share a space for zero-shot matching to mean anything"
+        )
     return np.vstack([_l2(row) for row in matrix])
