@@ -1,8 +1,9 @@
+import librosa
 import numpy as np
 import pytest
 
 from rhythm.beats import BeatGrid, pulses_per_bar, track_beats
-from rhythm.groove import analyze_groove
+from rhythm.groove import _percussive, analyze_groove
 from rhythm.meter import METER_BY_PULSES, detect_meter
 from rhythm.models import GROOVE_FINGERPRINT_LENGTH
 from tests.fixtures import make_click_track
@@ -14,6 +15,27 @@ SR = 44100
 def straight_four() -> tuple:
     audio, truth = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, subdivide=1)
     return audio, truth, track_beats(audio, SR)
+
+
+@pytest.fixture(scope="module")
+def broadband() -> np.ndarray:
+    """Noise, sustained partials and a decaying strike train, all at once.
+
+    A click track is mostly silence, so most of its spectrogram sits in
+    softmask's degenerate branch. This signal has energy in every bin, which
+    is where a divergence between `_percussive` and librosa would show first.
+    """
+    t = np.arange(int(2.0 * SR), dtype=np.float64) / SR
+    noise = np.random.default_rng(20250901).standard_normal(t.size) * 0.25
+    partials = 0.4 * np.sin(2 * np.pi * 220.0 * t) + 0.25 * np.sin(2 * np.pi * 441.0 * t)
+    strikes = np.exp(-np.mod(t, 0.25) * 80.0) * np.sin(2 * np.pi * 3000.0 * t)
+    return (noise + partials + 0.5 * strikes).astype(np.float32)
+
+
+@pytest.fixture(scope="module")
+def two_bars() -> np.ndarray:
+    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=2, sr=SR, subdivide=2)
+    return audio
 
 
 def test_fingerprint_has_the_contracted_length(straight_four) -> None:
@@ -109,9 +131,7 @@ def test_swing_ratio_increases_with_swing() -> None:
 
     values = [measured(s) for s in (0.5, 0.6, 0.667, 0.75)]
 
-    assert values == sorted(values), (
-        f"swing_ratio must rise monotonically with swing, got {values}"
-    )
+    assert values == sorted(values), f"swing_ratio must rise monotonically with swing, got {values}"
 
 
 def test_syncopation_is_low_for_an_on_beat_pattern(straight_four) -> None:
@@ -160,4 +180,26 @@ def test_groove_and_meter_agree_on_pulses_per_bar() -> None:
     assert METER_BY_PULSES.get(pulses_per_bar(grid)) == detect_meter(grid), (
         "analyze_groove and detect_meter disagree about the bar length; "
         "syncopation would be measured against the wrong meter"
+    )
+
+
+def test_percussive_equals_librosa_hpss_on_a_click_track(two_bars) -> None:
+    """`_percussive` is a hand-rolled copy of librosa.effects.hpss's percussive
+    branch, kept because hpss also computes the harmonic half we throw away.
+    These two tests are the whole justification for that copy: they pin it to
+    librosa exactly, so an unpinned librosa can never silently shift the
+    192-bin fingerprint the scorecard is calibrated against.
+    """
+    _, expected = librosa.effects.hpss(two_bars)
+    assert np.array_equal(_percussive(two_bars), expected), (
+        "_percussive no longer reproduces librosa.effects.hpss on a click track"
+    )
+
+
+def test_percussive_equals_librosa_hpss_on_broadband_audio(broadband) -> None:
+    _, expected = librosa.effects.hpss(broadband)
+    assert np.array_equal(_percussive(broadband), expected), (
+        "_percussive no longer reproduces librosa.effects.hpss on broadband audio; "
+        "check the median-filter kernels, the softmask margin and the ISTFT length "
+        "against the librosa source before touching the fingerprint contract"
     )

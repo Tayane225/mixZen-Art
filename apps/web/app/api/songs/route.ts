@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
 import { ACE_STEP_VOCAL_LANGUAGES } from '@repo/core/languages.ts';
 import { captionFrom } from '@repo/core/caption.ts';
+import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
 import { createCacheBackend } from '../../../lib/generation/cache.ts';
 import { generateLayered } from '../../../lib/generation/layered.ts';
@@ -13,8 +14,6 @@ export const runtime = 'nodejs';
 /** Generation runs to 45s per layer; the route needs room for both. */
 export const maxDuration = 120;
 
-const MIN_DURATION_SEC = 15;
-const MAX_DURATION_SEC = 240;
 const DEFAULT_DURATION_SEC = 60;
 const MAX_LYRICS_CHARS = 4000;
 

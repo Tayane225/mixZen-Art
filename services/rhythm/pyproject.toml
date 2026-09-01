@@ -11,6 +11,10 @@ dependencies = [
     "rotary-embedding-torch==0.9.1",
     "einops==0.8.1",
     "librosa==0.11.0",
+    # Arrived transitively via librosa until rhythm/groove.py started importing
+    # scipy.ndimage.median_filter directly. Pinned to the version librosa 0.11.0
+    # already resolves to, so this adds a declaration, not a new install.
+    "scipy==1.18.1",
     "soundfile==0.13.1",
     "transformers==4.57.1",
     "scikit-learn==1.7.2",
@@ -66,7 +70,7 @@ strict = true
 files = ["rhythm", "train", "eval", "modal_app.py"]
 
 [[tool.mypy.overrides]]
-module = ["librosa.*", "beat_this.*", "soundfile.*", "sklearn.*", "joblib.*", "soxr.*", "transformers.*", "modal.*"]
+module = ["librosa.*", "beat_this.*", "soundfile.*", "sklearn.*", "joblib.*", "soxr.*", "transformers.*", "modal.*", "scipy.*"]
 ignore_missing_imports = true
 
 [tool.setuptools.packages.find]

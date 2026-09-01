@@ -1,3 +1,7 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import NoReturn
+
 import numpy as np
 import pytest
 
@@ -167,4 +171,198 @@ def test_a_near_duplicate_tail_window_carries_negligible_weight() -> None:
     assert weights[-1] / weights.sum() < 0.01, (
         f"the near-duplicate tail window carries {weights[-1] / weights.sum():.1%} "
         "of the pooled embedding; it contributes only 4,801 novel samples"
+    )
+
+
+# --- the taxonomy text cache ------------------------------------------------
+#
+# None of these load CLAP. The cache tests prime the cache directory themselves
+# and then make load_clap() fail, which is also the assertion that matters: if
+# the key ever stops matching, the test fails instead of quietly paying the
+# 3-second encode it exists to avoid.
+
+CACHED_TEXTS = ("a fast drum groove", "a slow ambient drone")
+
+
+def _refuse_to_load() -> NoReturn:
+    raise AssertionError(
+        "load_clap() was called even though the cache was primed; the cached vectors "
+        "were not found, so every analysis is still paying the text encode"
+    )
+
+
+@pytest.fixture
+def text_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A cache directory of this test's own, and an empty in-process memo.
+
+    The memo outlives a test — it is a module-level lru_cache — so without the
+    clear a later test would be reading whatever an earlier one encoded.
+    """
+    from rhythm.embed import TEXT_CACHE_DIR_ENV, _embed_texts_cached
+
+    monkeypatch.setenv(TEXT_CACHE_DIR_ENV, str(tmp_path))
+    _embed_texts_cached.cache_clear()
+    yield tmp_path
+    _embed_texts_cached.cache_clear()
+
+
+@pytest.fixture
+def primed_cache(text_cache: Path, monkeypatch: pytest.MonkeyPatch) -> np.ndarray:
+    """A cache holding known vectors for CACHED_TEXTS, with CLAP made unusable."""
+    from rhythm.embed import _store_text_matrix, _text_cache_key
+
+    matrix = np.linspace(0.0, 1.0, len(CACHED_TEXTS) * CLAP_EMBEDDING_DIM, dtype=np.float64)
+    matrix = matrix.reshape(len(CACHED_TEXTS), CLAP_EMBEDDING_DIM)
+    _store_text_matrix(_text_cache_key(CACHED_TEXTS), matrix)
+    monkeypatch.setattr("rhythm.embed.load_clap", _refuse_to_load)
+    return matrix
+
+
+def test_cached_text_vectors_are_returned_without_loading_the_model(
+    primed_cache: np.ndarray,
+) -> None:
+    result = embed_texts(list(CACHED_TEXTS))
+    assert np.array_equal(result, primed_cache), (
+        "embed_texts returned something other than the cached matrix; the cache is only "
+        "safe if it reproduces the encode bit for bit, since these vectors decide the "
+        "rhythm name"
+    )
+
+
+def test_cached_text_vectors_cannot_be_mutated_by_a_caller(primed_cache: np.ndarray) -> None:
+    """Every caller after the first shares one array, so an in-place edit by one
+    of them would silently corrupt the vectors for the whole process."""
+    result = embed_texts(list(CACHED_TEXTS))
+    assert result.flags.writeable is False, (
+        "the returned text embeddings are writable; the same object is handed to every "
+        "later caller, so a caller normalising it in place would poison them all"
+    )
+
+
+def test_a_repeated_call_reuses_the_in_process_result(primed_cache: np.ndarray) -> None:
+    first = embed_texts(list(CACHED_TEXTS))
+    second = embed_texts(list(CACHED_TEXTS))
+    assert first is second, (
+        "two calls in one process produced two objects, so the second went back to disk; "
+        "the in-process memo is what makes repeat analyses free"
+    )
+
+
+def test_the_cache_key_changes_when_a_description_is_edited() -> None:
+    from rhythm.embed import _text_cache_key
+
+    assert _text_cache_key(("a shuffled kick pattern",)) != _text_cache_key(
+        ("a straight kick pattern",)
+    ), (
+        "two different descriptions hash to the same key; the taxonomy is still being "
+        "edited, and a stale vector does not fail loudly — it names the rhythm wrong"
+    )
+
+
+def test_the_cache_key_changes_when_descriptions_are_reordered() -> None:
+    """Row order is meaningful: zero_shot_label maps argmax back onto the
+    taxonomy by position, so reordering with the same key would mislabel."""
+    from rhythm.embed import _text_cache_key
+
+    assert _text_cache_key(("samba", "gnawa")) != _text_cache_key(("gnawa", "samba")), (
+        "reordering the taxonomy produced the same cache key; the cached rows would then "
+        "be matched to the wrong entries"
+    )
+
+
+def test_the_cache_key_separates_texts_that_concatenate_identically() -> None:
+    """The length prefix in the key: without it a word moving across a
+    description boundary would hash the same and reuse the wrong vectors."""
+    from rhythm.embed import _text_cache_key
+
+    assert _text_cache_key(("swing", "feel")) != _text_cache_key(("swingfeel",)), (
+        "two different taxonomies with the same concatenation share a cache key; the "
+        "hash must be over the strings as separated, not as run together"
+    )
+
+
+def test_a_stored_matrix_round_trips_bit_identically(text_cache: Path) -> None:
+    from rhythm.embed import _load_text_matrix, _store_text_matrix
+
+    matrix = np.random.default_rng(1).standard_normal((3, CLAP_EMBEDDING_DIM))
+    _store_text_matrix("round-trip", matrix)
+
+    assert np.array_equal(_load_text_matrix("round-trip", 3), matrix), (
+        "the reloaded matrix differs from the one stored; anything less than bit-identical "
+        "makes the cached path a different analyser from the uncached one"
+    )
+
+
+def test_a_successful_write_leaves_no_temporary_behind(text_cache: Path) -> None:
+    """The write goes to a temporary and is moved into place, so a reader never
+    sees a half-file. The move must actually happen, not leave a copy."""
+    from rhythm.embed import _store_text_matrix
+
+    _store_text_matrix("published", np.zeros((2, CLAP_EMBEDDING_DIM)))
+    written = sorted(p.name for p in (text_cache / "text-embeddings").iterdir())
+
+    assert written == ["published.npy"], (
+        f"the cache directory holds {written}, expected just the published file; a "
+        "leftover temporary means the atomic move did not happen"
+    )
+
+
+def test_a_truncated_cache_file_is_ignored(text_cache: Path) -> None:
+    from rhythm.embed import _load_text_matrix, _store_text_matrix
+
+    _store_text_matrix("truncated", np.zeros((2, CLAP_EMBEDDING_DIM)))
+    path = text_cache / "text-embeddings" / "truncated.npy"
+    path.write_bytes(path.read_bytes()[:200])
+
+    assert _load_text_matrix("truncated", 2) is None, (
+        "a truncated cache file was accepted; a clipped array must be recomputed, and it "
+        "must not raise either — a cache can never be allowed to fail an analysis"
+    )
+
+
+def test_a_cache_file_that_is_not_an_array_is_ignored(text_cache: Path) -> None:
+    from rhythm.embed import _load_text_matrix
+
+    directory = text_cache / "text-embeddings"
+    directory.mkdir(parents=True)
+    (directory / "garbage.npy").write_bytes(b"PK\x03\x04 not an array at all")
+
+    assert _load_text_matrix("garbage", 2) is None, (
+        "a file that is not a .npy at all was not rejected cleanly; every unreadable "
+        "shape of corruption has to end in a recompute rather than an exception"
+    )
+
+
+def test_a_cache_file_with_the_wrong_row_count_is_ignored(text_cache: Path) -> None:
+    """The taxonomy grew but a hand-copied cache file did not. Shape is checked
+    before the array is trusted, so this recomputes instead of mislabelling."""
+    from rhythm.embed import _load_text_matrix, _store_text_matrix
+
+    _store_text_matrix("short", np.zeros((2, CLAP_EMBEDDING_DIM)))
+
+    assert _load_text_matrix("short", 3) is None, (
+        "a matrix with the wrong number of rows was returned; its rows would then be "
+        "matched against the wrong taxonomy entries"
+    )
+
+
+def test_a_cache_file_with_the_wrong_dtype_is_ignored(text_cache: Path) -> None:
+    from rhythm.embed import _load_text_matrix
+
+    directory = text_cache / "text-embeddings"
+    directory.mkdir(parents=True)
+    np.save(directory / "narrow.npy", np.zeros((2, CLAP_EMBEDDING_DIM), dtype=np.float32))
+
+    assert _load_text_matrix("narrow", 2) is None, (
+        "a float32 cache file was accepted where float64 is contracted; the widened "
+        "values would no longer be bit-identical to a fresh encode"
+    )
+
+
+def test_a_missing_cache_file_is_not_an_error(text_cache: Path) -> None:
+    from rhythm.embed import _load_text_matrix
+
+    assert _load_text_matrix("never-written", 2) is None, (
+        "a cold cache raised instead of reporting a miss; the first run on any machine "
+        "goes through this path"
     )

@@ -1,5 +1,12 @@
 export const GROOVE_TICKS_PER_BEAT = 48;
-export const GROOVE_FINGERPRINT_LENGTH = 192; // 4 beats × 48 ticks
+
+/**
+ * Bins in a groove fingerprint. These divide ONE BAR, not four beats — bar
+ * normalisation is what lets 7/8 and 16-beat cycles be represented at all.
+ * The 4 x 48 arithmetic holds only in 4/4; reading it as "four beats" would
+ * mislead anyone wiring up the scorecard for any other meter.
+ */
+export const GROOVE_FINGERPRINT_LENGTH = 192;
 export const CLAP_EMBEDDING_DIM = 512;
 
 export const VERIFICATION_THRESHOLDS = {
