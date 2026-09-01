@@ -9,11 +9,7 @@ eval harness (Task B11) measures rather than assumes.
 
 from __future__ import annotations
 
-from collections import Counter
-
-import numpy as np
-
-from rhythm.beats import BeatGrid
+from rhythm.beats import BeatGrid, pulses_per_bar
 
 METER_BY_PULSES: dict[int, str] = {
     2: "2/4",
@@ -34,12 +30,4 @@ def detect_meter(grid: BeatGrid) -> str:
     if grid.downbeats.size < 2 or grid.beats.size < 2:
         return DEFAULT_METER
 
-    # Count beats between successive downbeats by locating each downbeat on the
-    # beat grid, which is robust to small timing differences between the arrays.
-    indices = [int(np.argmin(np.abs(grid.beats - d))) for d in grid.downbeats]
-    spans = [b - a for a, b in zip(indices, indices[1:], strict=False) if b > a]
-    if not spans:
-        return DEFAULT_METER
-
-    most_common, _ = Counter(spans).most_common(1)[0]
-    return METER_BY_PULSES.get(most_common, DEFAULT_METER)
+    return METER_BY_PULSES.get(pulses_per_bar(grid), DEFAULT_METER)

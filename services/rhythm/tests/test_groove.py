@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
-from rhythm.beats import BeatGrid, track_beats
+from rhythm.beats import BeatGrid, pulses_per_bar, track_beats
 from rhythm.groove import analyze_groove
+from rhythm.meter import METER_BY_PULSES, detect_meter
 from rhythm.models import GROOVE_FINGERPRINT_LENGTH
 from tests.fixtures import make_click_track
 
@@ -143,4 +144,20 @@ def test_a_different_groove_produces_a_different_fingerprint(straight_four) -> N
         f"cosine similarity {cosine:.4f} between a 4/4 and a 3/4 fingerprint is too high; "
         "a different bar structure must produce a distinguishable fingerprint or the "
         "scorecard could not tell the two grooves apart"
+    )
+
+
+def test_groove_and_meter_agree_on_pulses_per_bar() -> None:
+    """The two used to duplicate this inference and aggregate differently -
+    mode against median - which diverges on a noisy span list. A divergence
+    means syncopation is computed against a different implied meter than
+    detect_meter reports.
+    """
+    beats = np.arange(40) * 0.5
+    downbeats = np.delete(beats[::4], 3)  # a dropped bar line, so spans are mixed
+    grid = BeatGrid(beats=beats, downbeats=downbeats)
+
+    assert METER_BY_PULSES.get(pulses_per_bar(grid)) == detect_meter(grid), (
+        "analyze_groove and detect_meter disagree about the bar length; "
+        "syncopation would be measured against the wrong meter"
     )

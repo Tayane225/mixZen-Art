@@ -14,7 +14,7 @@ import librosa
 import numpy as np
 import numpy.typing as npt
 
-from rhythm.beats import BeatGrid
+from rhythm.beats import BeatGrid, pulses_per_bar
 from rhythm.models import GROOVE_FINGERPRINT_LENGTH
 
 HOP_LENGTH = 512
@@ -110,15 +110,8 @@ def analyze_groove(audio: npt.NDArray[np.float32], sr: int, grid: BeatGrid) -> G
     envelope, times = _onset_envelope(audio, sr)
     fingerprint = _fold_onto_bar(envelope, times, grid)
 
-    pulses_per_bar = 4
-    if grid.downbeats.size >= 2 and grid.beats.size >= 2:
-        indices = [int(np.argmin(np.abs(grid.beats - d))) for d in grid.downbeats]
-        spans = [b - a for a, b in zip(indices, indices[1:], strict=False) if b > a]
-        if spans:
-            pulses_per_bar = int(np.median(spans))
-
     return GrooveFeatures(
         fingerprint=fingerprint,
         swing_ratio=_swing_ratio(envelope, times, grid),
-        syncopation_index=_syncopation_index(fingerprint, pulses_per_bar),
+        syncopation_index=_syncopation_index(fingerprint, pulses_per_bar(grid)),
     )
