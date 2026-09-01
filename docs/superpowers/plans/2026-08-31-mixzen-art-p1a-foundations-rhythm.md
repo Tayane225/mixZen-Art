@@ -2829,16 +2829,56 @@ def test_identical_input_gives_an_identical_fingerprint(straight_four) -> None:
     assert np.array_equal(a, b)
 
 
-def test_straight_eighths_report_a_swing_ratio_near_one_half() -> None:
-    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.5, subdivide=2)
-    features = analyze_groove(audio, SR, track_beats(audio, SR))
-    assert features.swing_ratio == pytest.approx(0.5, abs=0.06)
+@pytest.mark.parametrize(
+    "target_swing",
+    [
+        pytest.param(0.5, id="straight-eighths"),
+        pytest.param(0.6, id="light-swing"),
+        pytest.param(0.667, id="triplet-swing"),
+        pytest.param(0.75, id="hard-swing"),
+    ],
+)
+def test_swing_ratio_recovers_the_generated_swing(target_swing: float) -> None:
+    """Uses the GROUND-TRUTH grid, not beat_this's. beat_this tracks swung click
+    tracks poorly — 25 of 48 beats at swing 0.667, 13 of 48 at 0.6 — because
+    harmonic-free swung clicks sit outside its training distribution. Routing
+    through it would measure the tracker, not the swing: the same measurement
+    reads 0.6208 on the tracked grid and 0.6983 on the true one. Real-audio
+    behaviour is gated by the held-out evaluation instead.
+
+    A consistent +0.03 bias is expected and deliberately NOT corrected: the peak
+    of a decaying click lags its true onset. Correcting a bias measured only on
+    synthetic clicks would be overfitting to the fixture.
+    """
+    audio, truth = make_click_track(
+        bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=target_swing, subdivide=2
+    )
+    grid = BeatGrid(beats=truth.beat_times, downbeats=truth.downbeat_times)
+
+    features = analyze_groove(audio, SR, grid)
+
+    assert features.swing_ratio == pytest.approx(target_swing, abs=0.06), (
+        f"swing_ratio {features.swing_ratio:.4f} does not recover the generated "
+        f"{target_swing}; this feature is a classifier input and a scorecard component"
+    )
 
 
-def test_triplet_swing_reports_a_higher_swing_ratio() -> None:
-    audio, _ = make_click_track(bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=0.667, subdivide=2)
-    features = analyze_groove(audio, SR, track_beats(audio, SR))
-    assert features.swing_ratio == pytest.approx(0.667, abs=0.06)
+def test_swing_ratio_increases_with_swing() -> None:
+    """Monotonicity is the property the classifier actually depends on, and
+    unlike absolute calibration it survives the +0.03 onset-lag bias."""
+
+    def measured(target: float) -> float:
+        audio, truth = make_click_track(
+            bpm=120, pulses_per_bar=4, bars=12, sr=SR, swing=target, subdivide=2
+        )
+        grid = BeatGrid(beats=truth.beat_times, downbeats=truth.downbeat_times)
+        return analyze_groove(audio, SR, grid).swing_ratio
+
+    values = [measured(s) for s in (0.5, 0.6, 0.667, 0.75)]
+
+    assert values == sorted(values), (
+        f"swing_ratio must rise monotonically with swing, got {values}"
+    )
 
 
 def test_syncopation_is_low_for_an_on_beat_pattern(straight_four) -> None:
