@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
 import { ACE_STEP_VOCAL_LANGUAGES } from '@repo/core/languages.ts';
 import { captionFrom } from '@repo/core/caption.ts';
+import { RhythmProfile } from '@repo/core/schemas.ts';
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
 import { createCacheBackend } from '../../../lib/generation/cache.ts';
@@ -24,6 +25,36 @@ interface Body {
   language?: unknown;
   rhythm?: unknown;
   durationSec?: unknown;
+  profile?: unknown;
+}
+
+/**
+ * The measured fields this route actually reads.
+ *
+ * Picked off the shared schema rather than re-declared, so the two shapes
+ * cannot drift apart. The full profile carries a 512-float embedding the route
+ * has no use for; narrowing here keeps ten kilobytes of it out of every
+ * request.
+ */
+const MeasuredProfile = RhythmProfile.pick({
+  tempoBpm: true,
+  meter: true,
+  label: true,
+  labelConfidence: true,
+});
+
+// Derived from the parser rather than z.infer, so this route needs no direct
+// zod dependency of its own.
+type MeasuredProfile = ReturnType<typeof MeasuredProfile.parse>;
+
+function parseMeasured(value: unknown): MeasuredProfile | null {
+  if (value === null || typeof value !== 'object') return null;
+
+  // A malformed profile is dropped rather than rejected: the request still
+  // names a rhythm most of the time, and refusing the whole generation over a
+  // field the user never sees would be the wrong trade during a demonstration.
+  const parsed = MeasuredProfile.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function text(value: unknown, limit: number): string {
@@ -39,9 +70,18 @@ export async function POST(request: Request) {
   }
 
   const slug = text(body.rhythm, 64);
-  const family = SEED_TAXONOMY.find((entry) => entry.slug === slug);
-  if (!family) {
-    return NextResponse.json({ error: `Unknown rhythm: ${slug || '(none)'}` }, { status: 400 });
+  const family = SEED_TAXONOMY.find((entry) => entry.slug === slug) ?? null;
+
+  // A measured profile is a complete brief on its own: it carries a tempo, a
+  // meter and possibly a name. Requiring a family alongside it would refuse the
+  // one case the analyser exists to serve — an uploaded groove the taxonomy has
+  // no name for, which is the COMMON outcome, not an edge case.
+  const measured = parseMeasured(body.profile);
+  if (!family && !measured) {
+    return NextResponse.json(
+      { error: 'Choose a rhythm or upload one to measure.' },
+      { status: 400 },
+    );
   }
 
   const language = text(body.language, 16) || 'en';
@@ -60,19 +100,29 @@ export async function POST(request: Request) {
     ),
   );
 
-  // Until the analyser is wired in, the family's own numbers stand in for a
-  // measurement. The caption is assembled the same way either way, so swapping
-  // in a real profile later changes this object and nothing else.
-  const [low, high] = family.typicalTempoRange;
+  // A measurement outranks the menu. If the user uploaded a groove, its real
+  // tempo and meter are what the generator should follow — the family's typical
+  // range is a stand-in for exactly the case where we have no measurement.
+  const named = measured?.label
+    ? (SEED_TAXONOMY.find((entry) => entry.slug === measured.label) ?? null)
+    : null;
+  const describing = named ?? family;
+
+  const [low, high] = describing?.typicalTempoRange ?? [0, 0];
   const caption = captionFrom(
     {
-      tempoBpm: Math.round((low + high) / 2),
-      meter: family.typicalMeter,
+      tempoBpm: measured?.tempoBpm ?? Math.round((low + high) / 2),
+      meter: measured?.meter ?? describing?.typicalMeter ?? '4/4',
       // The taxonomy descriptions were written to describe the SOUND, which is
       // what a text-conditioned generator can act on. A bare slug is a name;
-      // this is a brief.
-      label: `${family.displayName.toLowerCase()}, ${family.description.replace(/\.$/, '')}`,
-      labelConfidence: 1,
+      // this is a brief. With no family we send no name at all rather than
+      // inventing one — the tempo and meter still reach the generator.
+      label: describing
+        ? `${describing.displayName.toLowerCase()}, ${describing.description.replace(/\.$/, '')}`
+        : null,
+      // A named family the user picked is a statement of intent, so it is
+      // asserted. A measured label is only as good as the classifier said.
+      labelConfidence: named ? (measured?.labelConfidence ?? 0) : 1,
     },
     {
       prompt: text(body.prompt, 300),
@@ -86,7 +136,10 @@ export async function POST(request: Request) {
     lyrics,
     language: lyrics ? language : 'unknown',
     durationSec,
-    rhythmSlug: family.slug,
+    // Which cached track answers if live generation fails. Prefer what the user
+    // chose, then what was measured; an unnamed measurement has no cache to
+    // fall back to, and saying so beats serving an unrelated groove.
+    rhythmSlug: family?.slug ?? named?.slug ?? '',
   };
 
   const live = createZeroGpuBackend({

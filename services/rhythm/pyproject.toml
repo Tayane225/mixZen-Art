@@ -20,6 +20,12 @@ dependencies = [
     "scikit-learn==1.7.2",
     "pydantic==2.12.3",
     "modal==1.5.5",
+    "fastapi==0.141.1",
+    # Plain uvicorn, never uvicorn[standard]: the extra pulls uvloop, which
+    # publishes no Windows wheel, and this service is demonstrated on Windows.
+    # The extra buys throughput we have no use for - one analysis at a time.
+    "uvicorn==0.52.4",
+    "python-multipart==0.0.32",  # starlette parses multipart uploads through it
 ]
 
 [[tool.uv.index]]
@@ -37,6 +43,12 @@ dev = [
     "pytest==9.1.1",
     "pytest-cov==7.0.0",
     "ruff==0.16.5",
+    # starlette's TestClient drives the ASGI app in-process rather than over a
+    # socket, which is what lets the service tests run without a live port. It
+    # wants httpx2 specifically: given plain httpx it still works but emits a
+    # StarletteDeprecationWarning, and filterwarnings=["error"] below turns that
+    # into a failure of every test that touches the client.
+    "httpx2==2.12.0",
 ]
 
 [tool.pytest]

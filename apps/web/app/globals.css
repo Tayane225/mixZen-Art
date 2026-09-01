@@ -428,3 +428,324 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---- the measuring column ---- */
+
+.stage {
+  display: grid;
+  gap: 1.1rem;
+  align-content: start;
+}
+
+.wheel-source {
+  max-width: 44ch;
+  margin-inline: auto;
+  text-align: center;
+  font-size: 0.82rem;
+  color: color-mix(in oklab, var(--bone) 64%, transparent);
+}
+
+/* The contour is cut in rather than tweened from whatever was on the wheel
+   before: a morph between two fingerprints would animate half a second of
+   shapes that were never measured. The path is remounted when a new one is
+   measured, which is what replays this. pathLength=1 on the element makes the
+   dash the whole outline, whatever its actual length. */
+.wheel-contour {
+  fill-opacity: 0.16;
+  stroke-dasharray: 1;
+  animation: wheel-draw 620ms ease-out both;
+}
+
+@keyframes wheel-draw {
+  from {
+    stroke-dashoffset: 1;
+    fill-opacity: 0;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+    fill-opacity: 0.16;
+  }
+}
+
+/* Pulses arrive about ten seconds in and the energy three seconds after that.
+   Both are a replacement of the whole set, so both fade in as one. */
+.wheel-spokes {
+  animation: wheel-arrive 320ms ease-out both;
+}
+
+@keyframes wheel-arrive {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---- analyser readiness ---- */
+
+.analyser {
+  display: grid;
+  gap: 0.25rem;
+  border-left: 2px solid var(--indigo-700);
+  padding-left: 0.9rem;
+}
+
+.analyser-mark {
+  color: var(--bone-dim);
+}
+
+.analyser-detail {
+  font-size: 0.84rem;
+  color: color-mix(in oklab, var(--bone) 72%, transparent);
+}
+
+.analyser[data-state='ready'] {
+  border-left-color: var(--teal);
+}
+
+.analyser[data-state='ready'] .analyser-mark {
+  color: var(--teal);
+}
+
+.analyser[data-state='warming'] {
+  border-left-color: var(--brass);
+}
+
+.analyser[data-state='warming'] .analyser-mark {
+  color: var(--brass);
+}
+
+.analyser[data-state='down'],
+.analyser[data-state='failed'] {
+  border-left-color: var(--danger);
+}
+
+.analyser[data-state='down'] .analyser-mark,
+.analyser[data-state='failed'] .analyser-mark {
+  color: var(--danger);
+}
+
+/* ---- upload ---- */
+
+.dropzone {
+  display: grid;
+  gap: 0.7rem;
+  border: 1px dashed var(--indigo-700);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--indigo-900) 55%, transparent);
+  padding: 0.9rem;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dropzone[data-dragging] {
+  border-style: solid;
+  border-color: var(--brass);
+  background: color-mix(in oklab, var(--indigo-900) 85%, transparent);
+}
+
+/* The ring goes on the box rather than the input, so the whole drop target
+   shows focus. Keyboard reach is the input's own — it is a real file input. */
+.dropzone:focus-within {
+  outline: 2px solid var(--brass);
+  outline-offset: 1px;
+  border-color: var(--brass);
+}
+
+/* Hidden from view, not from the keyboard or the accessibility tree: the
+   browser draws its own button and "no file chosen" text in the OS language,
+   which is how French appeared inside an English page. clip-path rather than
+   display:none, which would take it out of the tab order entirely. */
+.dropzone-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dropzone-control {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.dropzone-button {
+  font-family: var(--font-data);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--bone);
+  background: var(--indigo-800);
+  border: 1px solid var(--indigo-700);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.8rem;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.dropzone-button:hover {
+  border-color: var(--brass);
+}
+
+/* The ring has to follow focus on the input, since that is what actually
+   receives it — the label is only its handle. */
+.dropzone-input:focus-visible + .dropzone-control .dropzone-button {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.dropzone-input:disabled + .dropzone-control .dropzone-button {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dropzone-filename {
+  font-size: 0.84rem;
+  color: var(--bone-dim);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dropzone-input::file-selector-button {
+  font-family: var(--font-data);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--bone);
+  background: var(--indigo-800);
+  border: 1px solid var(--indigo-700);
+  border-radius: var(--radius);
+  padding: 0.45rem 0.8rem;
+  margin-right: 0.7rem;
+  cursor: pointer;
+}
+
+.dropzone-input:disabled {
+  color: var(--bone-dim);
+  cursor: progress;
+}
+
+.dropzone-hint,
+.dropzone-note {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: color-mix(in oklab, var(--bone) 70%, transparent);
+}
+
+.dropzone-note[data-tone='working'] {
+  color: var(--brass);
+}
+
+.dropzone-note[data-tone='error'] {
+  color: var(--danger);
+}
+
+/* ---- what the analyser found ---- */
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  border: 1px solid var(--indigo-800);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  background: color-mix(in oklab, var(--indigo-900) 70%, transparent);
+}
+
+.readings {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.readings > div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: baseline;
+}
+
+.readings dt {
+  font-family: var(--font-data);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+
+.readings dd {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.hint {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: color-mix(in oklab, var(--bone) 58%, transparent);
+}
+
+/* A groove the machine would not name is a result, not a fault: bone, and the
+   same neutral edge as every other reading. Only the naming it stands behind
+   gets the teal it uses for downbeats. */
+.naming {
+  display: grid;
+  gap: 0.7rem;
+  border-left: 2px solid var(--indigo-700);
+  padding-left: 0.9rem;
+}
+
+.naming[data-outcome='named'] {
+  border-left-color: var(--teal);
+}
+
+.naming p {
+  font-size: 0.88rem;
+  color: color-mix(in oklab, var(--bone) 80%, transparent);
+}
+
+.naming strong {
+  font-weight: 500;
+  color: var(--bone);
+}
+
+/* ---- which rhythm is driving generation ---- */
+
+.drive {
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: color-mix(in oklab, var(--bone) 68%, transparent);
+}
+
+.drive strong {
+  font-weight: 500;
+  color: var(--bone);
+}
+
+.drive[data-source='measured'],
+.drive[data-source='named'] {
+  border-left: 2px solid var(--teal);
+  padding-left: 0.8rem;
+}
+
+.link {
+  font: inherit;
+  color: var(--brass);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
