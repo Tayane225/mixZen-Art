@@ -305,11 +305,33 @@ touches the schedule — its only effect is `if step_idx >= cover_steps`, which
 decides when the model stops using cover conditioning. Rev 1.1 named the wrong
 knob.
 
-**`text2music` with `reference_audio` would have made the retry loop a no-op.**
-`generate_music_request.py` resets both strength parameters to `(1.0, 0.0)` for
-`text2music`, so every rung of the ladder would have produced identical
-conditioning. Rev 1.1 chose that path to keep the LM planner; the cost of
-keeping it is that the feature does not work at all.
+**`text2music` with `reference_audio` is at best fragile, and the two source
+readings disagree.** `_neutralize_cover_only_params` resets both strength
+parameters to `(1.0, 0.0)` for `text2music`. One reading concludes the retry
+ladder would therefore be a complete no-op. A second reading found that with the
+default `thinking=True`, a `text2music` request whose LM emits audio codes is
+*internally re-dispatched* as `cover` before the neutralisation runs — so the
+parameters would be live after all.
+
+That disagreement is itself the argument against the path. Whether the retry
+ladder functions would depend on an **undocumented internal task re-dispatch**,
+conditioned on whether the LM happened to emit codes. Rev 1.1 chose `text2music`
+to keep the LM planner; keeping it costs the feature's reliability. Use `cover`
+explicitly, where the behaviour is the same on either reading.
+
+**Two further source facts the retry loop must respect:**
+
+- **`GenerationConfig.use_random_seed` defaults to `True`, and when true the
+  seed is ignored entirely** — fresh random integers are drawn per call. A loop
+  that varies strength while holding the seed fixed *must* pass
+  `GenerationConfig(use_random_seed=False, seeds=[...])`, or every rung varies
+  two things at once and the comparison means nothing.
+- **`generate_music` filters its own kwargs by introspecting the handler
+  signature and silently drops unrecognised ones**, logging a warning rather
+  than raising. A misspelled or version-drifted parameter will not fail — it
+  will be discarded and generation proceeds on defaults. The compose service
+  must validate its parameter dict against the installed signature before the
+  call, so a pin bump surfaces as an error rather than as quietly worse output.
 
 **Corrected design.** Use `task_type="cover"` with the rhythm passed as
 `src_audio`. Consequences to design around, all verified in source:
@@ -518,6 +540,9 @@ Vercel free tiers cover early development.
 | Held-out real-audio labels must be sourced for the eval set | Small set, roughly 20 clips per family, sourced from openly licensed corpora; this is the one unavoidable data task in Phase 1 |
 | Modal cold starts may exceed the 3-minute gate | Model weights on a persistent volume; measure early, and keep a warm-pool setting available as a paid fallback |
 | **The reference-strength parameter truncates the diffusion schedule.** Raising it toward the reference cuts steps — 60 requested becomes 6 executed at strength 0.9 | Settled from source, not deferred: pin the timestep schedule so truncation is a no-op, or inflate `inference_steps` by replicating the source arithmetic. Compensation is free — discarded head steps never execute |
+| `GenerationConfig.use_random_seed` defaults to True and **ignores the seed**, drawing fresh randoms per call | The retry loop pins `use_random_seed=False` with an explicit seed list, or each rung varies strength AND seed and the comparison is meaningless |
+| `generate_music` silently DROPS unrecognised kwargs with only a log warning | Validate the parameter dict against the installed handler signature before calling, so a pin bump fails loudly instead of degrading output |
+| Reference-audio segment offsets use the **unseeded global `random`**, so reference conditioning can differ across calls even at a fixed seed | Calibration must confirm whether `src_audio` under `cover` shares this path; if it does, the reference must be pre-trimmed to an exact window rather than left to the model to excerpt |
 | The turbo variant clamps `inference_steps` to 8 and forces `guidance_scale` to 1.0, leaving one step at high strength | Turbo is unusable for the retry ladder. Use `base` or `sft`; the variant is recorded in `modelVersion` |
 | `task_type="cover"` skips the LM planner and locks duration to the source clip | The caption is composed by `services/compose` from the RhythmProfile, and the reference is trimmed to the requested duration before the call |
 | An in-org LoRA (`ACE-Step-v1.5-chinese-new-year-LoRA`) is `creativeml-openrail-m` and forbids commercial use | Hard blocklist on the repo id, plus an allowlist of permitted weight repos enforced in the download step rather than by convention. Any track generated with it would be unsellable |
