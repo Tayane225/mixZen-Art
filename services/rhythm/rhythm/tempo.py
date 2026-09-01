@@ -39,21 +39,36 @@ def estimate_tempo(grid: BeatGrid) -> TempoEstimate:
     # sit within a few percent of an integer multiple.
     ratio = gaps / seed
     steps = np.round(ratio)
-    usable = (steps >= 1) & (np.abs(ratio - steps) <= 0.25)
+    close = np.abs(ratio - steps) <= 0.25
+    usable = (steps >= 1) & close
+
+    degraded = False
     if not bool(usable.any()):
-        # Degenerate grid: fall back to whatever spans at least one period
-        # rather than raising, so a noisy input still yields an estimate whose
-        # low confidence the caller can act on.
+        # Every gap missed the closeness window - pervasive jitter, or a seed
+        # corrupted by majority-spurious detections. Fall back so a caller still
+        # gets a number, but cap confidence hard: this path uses the round-only
+        # filter that measured 122.55-123.14 bpm on spurious grids, and must
+        # never be mistaken for a trustworthy reading.
         usable = steps >= 1
+        degraded = True
     if not bool(usable.any()):
         raise ValueError("estimate_tempo: no usable beat intervals")
+
     period = float(gaps[usable].sum() / float(steps[usable].sum()))
     bpm = 60.0 / period
 
-    # Confidence still comes from interval regularity, which is what actually
-    # degrades on rubato or a mistracked grid.
-    mad = float(np.median(np.abs(gaps - seed)))
-    confidence = float(np.clip(1.0 - (mad / seed) * 4.0, 0.0, 1.0))
+    # Confidence describes the tempo ACTUALLY returned: dispersion of the
+    # usable gaps, each reduced to a single period, around that period.
+    per_period = gaps[usable] / steps[usable]
+    mad = float(np.median(np.abs(per_period - period)))
+    confidence = float(np.clip(1.0 - (mad / period) * 4.0, 0.0, 1.0))
+
+    # Discarding gaps is itself evidence of an unreliable grid, so it must cost
+    # confidence rather than being invisible.
+    confidence *= float(usable.sum()) / float(gaps.size)
+    if degraded:
+        confidence = min(confidence, 0.3)
+
     return TempoEstimate(bpm=bpm, confidence=confidence)
 
 

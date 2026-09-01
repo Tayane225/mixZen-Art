@@ -77,6 +77,47 @@ def test_dropped_beats_do_not_deflate_the_tempo(drop_indices: list[int]) -> None
     )
 
 
+def test_confidence_collapses_when_spurious_beats_are_the_majority() -> None:
+    """The seed is a median, so a majority of spurious fragments corrupts it and
+    the tempo goes wrong. That is unavoidable - what matters is that confidence
+    says so rather than the caller trusting a bad number.
+    """
+    clean = np.arange(48) * 0.5
+    beats = np.sort(np.append(clean, clean[:-1] + 0.3))
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
+
+    estimate = estimate_tempo(grid)
+
+    assert estimate.confidence < 0.4, (
+        f"confidence {estimate.confidence:.3f} is too high for a majority-spurious grid; "
+        "a caller would trust a tempo the seed cannot support"
+    )
+
+
+def test_the_degraded_fallback_is_reported_as_untrustworthy() -> None:
+    """When no gap sits close to an integer period, the fallback uses the
+    round-only filter that measured 122.55-123.14bpm on spurious grids. It must
+    never present as confident.
+    """
+    beats = np.cumsum(np.r_[0.0, np.tile([0.35, 0.65], 23)])
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
+
+    assert estimate_tempo(grid).confidence <= 0.3, "degraded fallback reported as trustworthy"
+
+
+def test_discarded_gaps_cost_confidence() -> None:
+    clean = np.arange(48) * 0.5
+    spurious = np.sort(np.append(clean, [10.3, 14.8, 20.3]))
+
+    clean_conf = estimate_tempo(BeatGrid(beats=clean, downbeats=clean[::4])).confidence
+    spurious_conf = estimate_tempo(BeatGrid(beats=spurious, downbeats=spurious[::4])).confidence
+
+    assert spurious_conf < clean_conf, (
+        "discarding spurious gaps must cost confidence, or the caller cannot "
+        "distinguish a clean grid from a salvaged one"
+    )
+
+
 def test_confidence_is_high_for_a_perfectly_regular_grid() -> None:
     grid = BeatGrid(beats=np.arange(32) * 0.5, downbeats=np.arange(8) * 2.0)
     confidence = estimate_tempo(grid).confidence
