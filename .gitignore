@@ -12,3 +12,8 @@ __pycache__/
 *.egg-info/
 .env
 .env.local
+
+# demo scratch artefacts
+*.mp4
+*.wav
+demo-profile.json
