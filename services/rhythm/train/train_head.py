@@ -37,9 +37,13 @@ def train_from_arrays(
         )
 
     y = np.asarray(labels)
-    splitter = StratifiedKFold(
-        n_splits=min(folds, min(counts.values())), shuffle=True, random_state=0
-    )
+    n_splits = min(folds, min(counts.values()))
+    if n_splits < 2:
+        raise ValueError(
+            f"cross-validation needs at least 2 folds, computed {n_splits} from "
+            f"folds={folds} and the smallest class having {min(counts.values())} examples"
+        )
+    splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=0)
 
     predictions = np.empty_like(y)
     for train_index, test_index in splitter.split(features, y):

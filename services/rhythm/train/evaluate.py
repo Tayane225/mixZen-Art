@@ -15,7 +15,8 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
-from rhythm.classify import CLAP_EMBEDDING_DIM, RHYTHM_FEATURE_DIM
+from rhythm.classify import RHYTHM_FEATURE_DIM
+from rhythm.models import CLAP_EMBEDDING_DIM
 from rhythm.version import ANALYZER_VERSION
 from train.train_head import train_from_arrays
 
