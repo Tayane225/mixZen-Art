@@ -39,6 +39,19 @@ dev = [
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers"]
 pythonpath = ["."]
+# Pristine output is a convention here for a reason: three permanent warnings
+# train everyone to skim the warnings block, so a new one stops being visible.
+# These three are audioread (a librosa dependency) importing stdlib modules
+# removed in Python 3.13. They are REAL - librosa's audioread backend breaks on
+# 3.13, which is one reason this service pins >=3.12,<3.13 - so they are
+# filtered by exact module and message rather than blanket-ignored, and the
+# pin is what actually protects us. Revisit when librosa drops audioread.
+filterwarnings = [
+    "error",
+    "ignore:'aifc' is deprecated:DeprecationWarning:audioread.rawread",
+    "ignore:'audioop' is deprecated:DeprecationWarning:audioread.rawread",
+    "ignore:'sunau' is deprecated:DeprecationWarning:audioread.rawread",
+]
 
 [tool.ruff]
 target-version = "py312"
