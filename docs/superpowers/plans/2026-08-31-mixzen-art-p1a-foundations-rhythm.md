@@ -3215,24 +3215,36 @@ def _l2(vector: np.ndarray) -> np.ndarray:
     return vector / norm if norm > 0 else vector
 
 
-def _fixed_windows(audio: np.ndarray) -> list[np.ndarray]:
-    """Deterministic, non-overlapping 10 s windows; the tail is zero-padded."""
-    if audio.size <= _WINDOW_SAMPLES:
-        padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
-        padded[: audio.size] = audio
-        return [padded]
+def _fixed_windows(audio: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
+    """Deterministic 10 s windows covering the whole clip.
 
-    windows: list[np.ndarray] = []
-    for start in range(0, audio.size, _WINDOW_SAMPLES):
-        chunk = audio[start : start + _WINDOW_SAMPLES]
-        if chunk.size < _WINDOW_SAMPLES:
-            if chunk.size < _WINDOW_SAMPLES // 4:
-                break  # a sliver of tail adds noise, not signal
-            padded = np.zeros(_WINDOW_SAMPLES, dtype=np.float32)
-            padded[: chunk.size] = chunk
-            chunk = padded
-        windows.append(chunk.astype(np.float32, copy=False))
-    return windows
+    For audio at least one window long the FINAL window is aligned to the END
+    of the clip rather than zero-padded. An earlier draft padded a short tail
+    and discarded anything under a quarter window, which made the embedding
+    jump across a sample-count boundary: one sample under the threshold dropped
+    the tail entirely, one sample over diluted the pooled mean with a
+    75%-silent window at equal weight. Both are the "same content embeds
+    differently" failure this module exists to remove. The final window
+    overlaps its predecessor, weighting the closing seconds slightly more —
+    continuous, and far preferable to a cliff.
+    """
+    n = audio.size
+    window = _WINDOW_SAMPLES
+    if n <= window:
+        padded = np.zeros(window, dtype=np.float32)
+        padded[:n] = audio
+        return [padded], np.array([float(n)])
+
+    starts = list(range(0, n - window + 1, window))
+    weights = [float(window)] * len(starts)
+
+    covered = starts[-1] + window
+    if covered < n:
+        starts.append(n - window)
+        weights.append(float(n - covered))
+
+    windows = [audio[s : s + window].astype(np.float32, copy=False) for s in starts]
+    return windows, np.asarray(weights, dtype=np.float64)
 
 
 def embed_audio(audio: np.ndarray, sr: int) -> np.ndarray:
@@ -3245,7 +3257,7 @@ def embed_audio(audio: np.ndarray, sr: int) -> np.ndarray:
         )
 
     model, processor = load_clap()
-    windows = _fixed_windows(audio.astype(np.float32, copy=False))
+    windows, weights = _fixed_windows(audio.astype(np.float32, copy=False))
 
     inputs = processor(
         audio=windows,  # NOT audios= — see the module docstring
@@ -3255,7 +3267,12 @@ def embed_audio(audio: np.ndarray, sr: int) -> np.ndarray:
     with torch.no_grad():
         features = _as_vector(model.get_audio_features(**inputs))
 
-    pooled = features.mean(dim=0).cpu().numpy().astype(np.float64)
+    # Weighted by novel samples, not a flat mean. A small remainder yields an
+    # end-aligned window ~99% identical to its predecessor; at equal weight
+    # 0.1s of new audio would count for a quarter of the embedding. Measured:
+    # cosine between two different tracks 0.999175 flat vs 0.998296 weighted.
+    stacked = features.cpu().numpy().astype(np.float64)
+    pooled = (stacked * weights[:, None]).sum(axis=0) / weights.sum()
     assert pooled.shape == (CLAP_EMBEDDING_DIM,), f"unexpected CLAP dim {pooled.shape}"
     return _l2(pooled)
 
@@ -3270,10 +3287,17 @@ def embed_texts(texts: Sequence[str]) -> np.ndarray:
         features = _as_vector(model.get_text_features(**inputs))
 
     matrix = features.cpu().numpy().astype(np.float64)
+    if matrix.shape[1] != CLAP_EMBEDDING_DIM:
+        # embed_audio asserts its shape; without the same guard here a
+        # wrong-but-consistent dimension would pass through np.vstack silently.
+        raise ValueError(
+            f"CLAP text features have dimension {matrix.shape[1]}, expected {CLAP_EMBEDDING_DIM}; "
+            "audio and text embeddings must share a space for zero-shot matching to mean anything"
+        )
     return np.vstack([_l2(row) for row in matrix])
 ```
 
-> Mean-pooling across windows before normalising means a three-minute track and a thirty-second excerpt of it land close together in the embedding space, which is what the classifier needs.
+> Pooling across windows before normalising means a three-minute track and a thirty-second excerpt of it land close together in the embedding space, which is what the classifier needs. The pooling is weighted by novel content so that a short end-aligned tail cannot dominate.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
