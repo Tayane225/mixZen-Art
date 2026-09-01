@@ -132,6 +132,20 @@ def test_classifier_round_trips_through_disk(tmp_path) -> None:
     )
 
 
+def test_the_embedding_block_comes_first_in_the_feature_vector() -> None:
+    """train/evaluate.py slices [0:512] as CLAP and [512:716] as rhythm. That is
+    correct only while build_features concatenates embedding-first. A reordering
+    would preserve every width, pass the whole suite, and silently swap the two
+    arms of the ablation report that acceptance criterion 7 reads.
+    """
+    features = build_features(**_parts())
+
+    assert np.allclose(features[:CLAP_EMBEDDING_DIM], 0.01), (
+        "the first 512 columns are not the CLAP embedding; train/evaluate.py's "
+        "ablation slices would attribute each block's contribution to the other"
+    )
+
+
 def test_predict_returns_none_below_the_confidence_floor(tmp_path) -> None:
     rng = np.random.default_rng(1)
     x = rng.normal(size=(60, FEATURE_DIM))

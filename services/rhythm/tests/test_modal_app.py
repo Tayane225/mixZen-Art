@@ -33,6 +33,7 @@ sent to Modal, and exactly what these tests inspect.
 import inspect
 
 import modal_app
+from rhythm.decode import MAX_UPLOAD_DURATION_SEC
 
 
 def test_declares_the_expected_app_name() -> None:
@@ -66,9 +67,9 @@ def test_analysis_function_is_cpu_only() -> None:
 
 
 def test_timeout_is_generous_enough_for_a_ten_minute_upload() -> None:
-    assert modal_app.ANALYZE_PROFILE_TIMEOUT_SECONDS >= 600, (
+    assert modal_app.ANALYZE_PROFILE_TIMEOUT_SECONDS >= MAX_UPLOAD_DURATION_SEC, (
         f"timeout is {modal_app.ANALYZE_PROFILE_TIMEOUT_SECONDS}s, too short to "
-        "process the full 600s (10 minute) upload the decoder accepts"
+        f"process the full {MAX_UPLOAD_DURATION_SEC}s (10 minute) upload the decoder accepts"
     )
 
 

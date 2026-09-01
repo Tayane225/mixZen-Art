@@ -66,6 +66,41 @@ describe('evaluateScorecard', () => {
     expect(card.passed).toBe(false);
   });
 
+  it('passes when the groove cosine sits exactly at the 0.80 gate', () => {
+    // grooveCosine >= 0.80 is the gate deciding whether a generated song ships.
+    // Tempo has a 122 / 122.01 pair and downbeat a 30 / 30.01 pair guarding
+    // their thresholds; this is that pair for groove cosine. Built
+    // arithmetically, not by search: two unit vectors in the plane spanned by
+    // two basis directions at the exact 3-4-5 angle (0.8^2 + 0.6^2 = 1), padded
+    // to GROOVE_FINGERPRINT_LENGTH. A `>=` to `>` regression at exactly 0.80
+    // would flip this test from passing to failing.
+    const basis = (first: number, second: number): number[] => [
+      first,
+      second,
+      ...Array(GROOVE_FINGERPRINT_LENGTH - 2).fill(0),
+    ];
+    const onAxis = like({ grooveFingerprint: basis(1, 0) });
+    const atGate = like({ grooveFingerprint: basis(0.8, 0.6) });
+
+    const card = evaluateScorecard(onAxis, atGate);
+    expect(card.grooveCosine).toBe(0.8);
+    expect(card.passed).toBe(true);
+  });
+
+  it('fails when the groove cosine falls just short of the 0.80 gate', () => {
+    const basis = (first: number, second: number): number[] => [
+      first,
+      second,
+      ...Array(GROOVE_FINGERPRINT_LENGTH - 2).fill(0),
+    ];
+    const onAxis = like({ grooveFingerprint: basis(1, 0) });
+    const justShort = like({ grooveFingerprint: basis(0.79, Math.sqrt(1 - 0.79 ** 2)) });
+
+    const card = evaluateScorecard(onAxis, justShort);
+    expect(card.grooveCosine).toBeLessThan(0.8);
+    expect(card.passed).toBe(false);
+  });
+
   it('throws when a fingerprint is the wrong length', () => {
     expect(() => evaluateScorecard(target, like({ grooveFingerprint: [1, 2, 3] }))).toThrow(
       'fingerprint length',
