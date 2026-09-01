@@ -3719,8 +3719,15 @@ def train_from_arrays(
             f"each class needs at least {min_per_class} examples; too few for: {thin}"
         )
 
+    n_splits = min(folds, min(counts.values()))
+    if n_splits < 2:
+        raise ValueError(
+            f"cross-validation needs at least 2 folds, computed {n_splits} from "
+            f"folds={folds} and the smallest class having {min(counts.values())} examples"
+        )
+
     y = np.asarray(labels)
-    splitter = StratifiedKFold(n_splits=min(folds, min(counts.values())), shuffle=True, random_state=0)
+    splitter = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=0)
 
     predictions = np.empty_like(y)
     for train_index, test_index in splitter.split(features, y):
@@ -3856,7 +3863,11 @@ from pathlib import Path
 
 import numpy as np
 
-from rhythm.classify import CLAP_EMBEDDING_DIM, RHYTHM_FEATURE_DIM
+from rhythm.classify import RHYTHM_FEATURE_DIM
+# CLAP_EMBEDDING_DIM comes from its defining module, not passed through
+# classify: mypy --strict implies --no-implicit-reexport, so a re-import
+# through an intermediary fails type-checking once train/ enters scope.
+from rhythm.models import CLAP_EMBEDDING_DIM
 from rhythm.version import ANALYZER_VERSION
 from train.train_head import train_from_arrays
 
