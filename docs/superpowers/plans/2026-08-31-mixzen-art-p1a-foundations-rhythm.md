@@ -2345,18 +2345,108 @@ from tests.fixtures import make_click_track
 SR = 44100
 
 
-@pytest.mark.parametrize("bpm", [90.0, 120.0, 140.0, 174.0])
+@pytest.mark.parametrize("bpm", [70.0, 90.0, 101.0, 120.0, 128.0, 140.0, 174.0, 200.0])
 def test_recovers_the_true_tempo_within_two_bpm(bpm: float) -> None:
-    audio, _ = make_click_track(bpm=bpm, pulses_per_bar=4, bars=12, sr=SR)
+    """subdivide=1 is REQUIRED: with offbeat clicks beat_this locks onto the
+    eighth-note grid at slower tempi. The spread of tempi is deliberate — 140
+    and 128 both FAIL under a median-of-intervals estimator (2.86 and 2.43 bpm
+    error from frame quantisation alone), so a narrow parametrisation would
+    hide a real regression. Measured worst case here: 0.35 bpm at 200, where
+    beat_this tracks half-time and the octave resolution recovers it.
+    """
+    audio, _ = make_click_track(bpm=bpm, pulses_per_bar=4, bars=12, sr=SR, subdivide=1)
     estimate = estimate_tempo(track_beats(audio, SR))
     resolved = resolve_octave(estimate.bpm, bpm)
-    assert abs(resolved - bpm) <= 2.0
+    assert abs(resolved - bpm) <= 2.0, (
+        f"tempo {resolved:.2f} bpm differs from the true {bpm} by "
+        f"{abs(resolved - bpm):.2f}, outside the 2 bpm product gate"
+    )
 
 
 def test_a_140_bpm_track_is_not_reported_as_70() -> None:
-    audio, _ = make_click_track(bpm=140, pulses_per_bar=4, bars=12, sr=SR)
+    audio, _ = make_click_track(bpm=140, pulses_per_bar=4, bars=12, sr=SR, subdivide=1)
     estimate = estimate_tempo(track_beats(audio, SR))
-    assert abs(resolve_octave(estimate.bpm, 140.0) - 140.0) <= 2.0
+    assert abs(resolve_octave(estimate.bpm, 140.0) - 140.0) <= 2.0, (
+        "a 140 bpm track resolved to a half-time reading"
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "extra"),
+    [
+        pytest.param("single", [10.25], id="one-spurious-beat"),
+        pytest.param("midpoint", [10.25, 14.75, 20.25], id="spurious-at-midpoint"),
+        pytest.param("off-centre", [10.3, 14.8, 20.3], id="spurious-off-centre"),
+        pytest.param("near-beat", [10.15, 14.85], id="spurious-near-beat"),
+    ],
+)
+def test_spurious_beats_do_not_inflate_the_tempo(label: str, extra: list[float]) -> None:
+    """Off-centre spurious beats are the hard case, and the reason a plain
+    round-and-floor is not enough: a gap of 0.6 periods rounds to 1 and would be
+    counted as a whole period, reading +3.14 bpm. Measured failures under
+    weaker forms — flooring: 122.55 for a single midpoint beat; round-only:
+    123.14 off-centre, 121.55 near-beat. Constructed grids, so these run fast
+    and deterministically without invoking the model.
+    """
+    clean = np.arange(48) * 0.5  # exactly 120 bpm
+    beats = np.sort(np.append(clean, extra))
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
+
+    estimate = estimate_tempo(grid)
+
+    assert abs(estimate.bpm - 120.0) <= 2.0, (
+        f"{label} spurious beats moved the tempo to {estimate.bpm:.2f}, "
+        "outside the 2 bpm gate"
+    )
+
+
+def test_a_dropped_beat_does_not_deflate_the_tempo() -> None:
+    clean = np.arange(48) * 0.5
+    with_gap = np.delete(clean, 20)
+    grid = BeatGrid(beats=with_gap, downbeats=with_gap[::4])
+
+    assert abs(estimate_tempo(grid).bpm - 120.0) <= 2.0, (
+        "a dropped beat moved the tempo outside the 2 bpm gate"
+    )
+
+
+def test_confidence_collapses_when_spurious_beats_are_the_majority() -> None:
+    """The seed is a median, so a majority of spurious fragments corrupts it and
+    the tempo goes wrong — measured at 240 bpm on a 120 grid. That is
+    unavoidable; what matters is that confidence says so (0.200) rather than the
+    caller trusting a bad number. Do not try to make this case return 120.
+    """
+    clean = np.arange(48) * 0.5
+    beats = np.sort(np.append(clean, clean[:-1] + 0.3))
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
+
+    assert estimate_tempo(grid).confidence < 0.4, (
+        "a majority-spurious grid reported confidence a caller would act on"
+    )
+
+
+def test_the_degraded_fallback_is_reported_as_untrustworthy() -> None:
+    """When no gap sits close to an integer period the fallback uses the
+    round-only filter measured at 122.55–123.14 bpm on spurious grids. It must
+    never present as confident.
+    """
+    beats = np.cumsum(np.r_[0.0, np.tile([0.35, 0.65], 23)])
+    grid = BeatGrid(beats=beats, downbeats=beats[::4])
+
+    assert estimate_tempo(grid).confidence <= 0.3, "degraded fallback reported as trustworthy"
+
+
+def test_discarded_gaps_cost_confidence() -> None:
+    clean = np.arange(48) * 0.5
+    spurious = np.sort(np.append(clean, [10.3, 14.8, 20.3]))
+
+    clean_conf = estimate_tempo(BeatGrid(beats=clean, downbeats=clean[::4])).confidence
+    spurious_conf = estimate_tempo(BeatGrid(beats=spurious, downbeats=spurious[::4])).confidence
+
+    assert spurious_conf < clean_conf, (
+        "discarding spurious gaps must cost confidence, or the caller cannot "
+        "distinguish a clean grid from a salvaged one"
+    )
 
 
 def test_confidence_is_high_for_a_perfectly_regular_grid() -> None:
@@ -2430,20 +2520,71 @@ class TempoEstimate:
 
 
 def estimate_tempo(grid: BeatGrid) -> TempoEstimate:
-    intervals = np.diff(grid.beats)
-    if intervals.size == 0:
+    beats = grid.beats
+    gaps = np.diff(beats)
+    if gaps.size == 0:
         raise ValueError("estimate_tempo: need at least two beats")
 
-    median_interval = float(np.median(intervals))
-    if median_interval <= 0:
+    seed = float(np.median(gaps))
+    if seed <= 0:
         raise ValueError("estimate_tempo: non-positive median beat interval")
-    bpm = 60.0 / median_interval
 
-    # Confidence falls as the grid becomes irregular. Robust coefficient of
-    # variation via the median absolute deviation, so one bad beat does not
-    # dominate the way the standard deviation would.
-    mad = float(np.median(np.abs(intervals - median_interval)))
-    confidence = float(np.clip(1.0 - (mad / median_interval) * 4.0, 0.0, 1.0))
+    # Count how many beat-periods each gap spans — 1 normally, 2 where the
+    # tracker dropped a beat — then divide the FULL span by that total.
+    #
+    # Taking 60/median(gaps) instead inherits beat_this's ~20 ms frame
+    # quantisation on EVERY interval: at 140 bpm the true 0.42857 s period
+    # snaps to 0.42 s, i.e. 142.86 bpm — a 2.9 bpm error, outside the
+    # product's 2 bpm gate, with no bug anywhere. Spreading the same
+    # quantisation across the whole grid reduces the error to hundredths of a
+    # bpm. Measured worst case over 70-200 bpm: 0.35 bpm, against 2.86 for
+    # the median method.
+    # Gaps rounding to zero are spurious detections splitting one true period
+    # in two — DISCARD them rather than flooring to 1, which would count one
+    # real period as two and bias the tempo upward. Measured: a single spurious
+    # beat in a perfect 120 bpm grid reads 122.55 under the flooring form,
+    # outside the 2 bpm gate. Dropped beats give gaps rounding to 2 and are
+    # counted correctly either way. Excluded gaps leave BOTH sides of the
+    # division, or the arithmetic no longer balances.
+    # A gap must sit CLOSE to an integer number of periods to be trusted, not
+    # merely round to one. A spurious detection at 0.3 of a period leaves gaps
+    # of 0.6 and 0.4; rounding alone keeps the 0.6 side and counts it as a
+    # whole period, reading +3.14 bpm. Genuine beats — including across a
+    # dropped one, which gives a clean 2.0 — sit within a few percent.
+    ratio = gaps / seed
+    steps = np.round(ratio)
+    close = np.abs(ratio - steps) <= 0.25
+    usable = (steps >= 1) & close
+
+    degraded = False
+    if not bool(usable.any()):
+        # Every gap missed the closeness window — pervasive jitter, or a seed
+        # corrupted by majority-spurious detections. Fall back so a caller still
+        # gets a number, but cap confidence hard: this path uses the round-only
+        # filter measured at 122.55–123.14 bpm on spurious grids, and must never
+        # be mistaken for a trustworthy reading.
+        usable = steps >= 1
+        degraded = True
+    if not bool(usable.any()):
+        raise ValueError("estimate_tempo: no usable beat intervals")
+
+    period = float(gaps[usable].sum() / float(steps[usable].sum()))
+    bpm = 60.0 / period
+
+    # Confidence describes the tempo ACTUALLY returned: dispersion of the usable
+    # gaps, each reduced to a single period, around that period. Computing it
+    # from the raw gaps instead would leave it describing a number the function
+    # no longer returns.
+    per_period = gaps[usable] / steps[usable]
+    mad = float(np.median(np.abs(per_period - period)))
+    confidence = float(np.clip(1.0 - (mad / period) * 4.0, 0.0, 1.0))
+
+    # Discarding gaps is itself evidence of an unreliable grid, so it costs
+    # confidence rather than being invisible.
+    confidence *= float(usable.sum()) / float(gaps.size)
+    if degraded:
+        confidence = min(confidence, 0.3)
+
     return TempoEstimate(bpm=bpm, confidence=confidence)
 
 
