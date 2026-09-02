@@ -7,6 +7,11 @@
 # result belongs to whoever ran the app, not to the repository.
 /public/market/
 
+# Music videos, written on demand by services/video/render.py. Each is tens of
+# megabytes of something the app can make again from a track that is already in
+# the repository, and a term of demonstrations would leave hundreds here.
+/public/video/
+
 # public/cache/*.mp3 is deliberately NOT ignored. That library is the demo's
 # fallback for a venue with no usable network, and it has to survive a clone
 # onto a machine that cannot generate anything.

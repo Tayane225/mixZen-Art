@@ -2,6 +2,7 @@ export * from '#constants.ts';
 export * from '#errors.ts';
 export * from '#vector.ts';
 export * from '#tempo.ts';
+export * from '#beatgrid.ts';
 export * from '#scorecard.ts';
 export * from '#blend.ts';
 export * from '#idempotency.ts';

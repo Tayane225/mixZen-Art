@@ -1,5 +1,7 @@
 import type { GeneratedTrack } from '../lib/generation/types';
+import { MakeVideo } from './MakeVideo';
 import { PublishTrack } from './PublishTrack';
+import type { MeasuredRhythm } from './video.ts';
 
 /**
  * The finished track, and where it came from.
@@ -25,10 +27,20 @@ function formatDate(iso: string): string {
 export function TrackResult({
   track,
   rhythmSlug = null,
+  title = '',
+  rhythm = null,
 }: {
   track: GeneratedTrack;
   /** Which family drove generation, passed on to the listing. See PublishTrack. */
   rhythmSlug?: string | null;
+  /** The title typed in the studio. The video draws it on its first card. */
+  title?: string;
+  /**
+   * The measurement that drove generation, where there was one. The video's
+   * beat grid is projected from it; without it the grid falls back to the
+   * family's typical figures, and MakeVideo says which of the two it used.
+   */
+  rhythm?: MeasuredRhythm | null;
 }) {
   const { provenance } = track;
   const live = provenance.layer === 'live';
@@ -68,8 +80,18 @@ export function TrackResult({
         <p className="data">{provenance.caption}</p>
       </details>
 
-      {/* Keyed on the audio so a newly generated track gets an empty form
-          rather than the last one's title and price still sitting in it. */}
+      {/* Both keyed on the audio so a newly generated track gets an empty form
+          rather than the last one's title and price still sitting in it — and,
+          for the video, so the last track's render is not left playing under
+          this one's provenance. */}
+      <MakeVideo
+        key={`video:${track.audioUrl}`}
+        track={track}
+        title={title}
+        rhythmSlug={rhythmSlug}
+        rhythm={rhythm}
+      />
+
       <PublishTrack key={track.audioUrl} track={track} rhythmSlug={rhythmSlug} />
     </article>
   );
