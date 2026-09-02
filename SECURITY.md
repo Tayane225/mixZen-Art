@@ -75,6 +75,62 @@ deployed to the public internet, that assumption changes and a rate limiter —
 and a real look at the ffmpeg and generation surfaces under load — would be the
 first thing to add.
 
+## Headers
+
+Next serves no security headers by default; `next.config.ts` now sets them on
+every response. Two carry real weight here:
+
+- **`X-Content-Type-Options: nosniff`** — the market serves audio bytes that a
+  stranger published, and nosniff stops a browser from being talked into
+  interpreting a crafted "audio" file as a page.
+- **A Content-Security-Policy written from what the pages actually load** —
+  scripts and fetches from this origin only, styles and fonts from Google
+  Fonts, media from this origin plus the generation Space (a live track's
+  player streams straight from it, so omitting that origin breaks playback at
+  the exact moment generation succeeds), `object-src 'none'`,
+  `frame-ancestors 'none'`. The dev server additionally gets `unsafe-eval`
+  and a websocket for hot reload; a production build does not.
+
+Verified in the browser after adding them: zero CSP violations, fonts load,
+market audio plays.
+
+## Dependency audit
+
+Run with `pnpm audit --prod` and `pip-audit` over the pinned venv. One finding
+each, both assessed rather than suppressed:
+
+- **`uuid < 11.1.1`** (moderate), reached only through Expo's CLI →
+  `xcode` → `uuid`, a development-time iOS project-generation path. The
+  advisory requires the caller to pass a `buf` argument to v3/v5/v6;
+  `xcode` calls `uuid.v4()` with no arguments. Unreachable three ways: wrong
+  platform, dev-only, wrong call shape. A forced major-version override into a
+  build toolchain that cannot be tested on this machine was tried, did not
+  take cleanly, and was reverted — silencing an unreachable advisory is not
+  worth a broken mobile build. Accepted, revisit whenever Expo bumps.
+- **`transformers 4.57.1`** (several PYSEC advisories, all fixed only on the
+  5.x major line). Used solely to load one pinned public CLAP checkpoint, with
+  no `trust_remote_code`, inside a loopback-only service that never loads a
+  model a user chose. The 4→5 major upgrade would re-open the tested
+  deterministic-embedding contract days before the demonstration. Accepted for
+  now; the upgrade is queued as post-demo work and the caches key on the
+  checkpoint, so nothing hides a change when it happens.
+
+SQL injection was checked by hand: every query in `lib/market/store.ts` is a
+prepared statement with `?` placeholders, and the only string built into SQL is
+a module-constant column list.
+
+## Running a real pentest agent
+
+The obvious next step past a checklist is an adversarial tool that actually
+attacks the running app — an agentic pentester such as Strix
+(github.com/usestrix/strix, Apache-2.0). Docker is present on this machine, so
+it would run; what it needs and this project does not have is an LLM API key
+to burn while it searches. The harness credentials this project is developed
+under are not usable for that, deliberately. If a key is ever available:
+point it at `http://localhost:3000` with the analyser running, and treat its
+findings the way this file treats everything else — verified, then fixed or
+accepted with the reason written down.
+
 ## What leaves the machine
 
 Stated in full on the app's own `/privacy` page: an uploaded recording is
