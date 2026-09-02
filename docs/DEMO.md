@@ -8,8 +8,13 @@ pnpm dev          # http://localhost:3000
 pnpm preflight    # says whether the first two worked
 ```
 
-The rest of this page is what those do, what they cost in time, and what to say
+The rest of this page is what those do, what they cost in time, and what to do
 when something goes wrong in front of people.
+
+`docs/VIVA.md` is the other half: which part of the brief each feature answers,
+the order to show them in, and what to *say* — including the answer to the
+question that is certainly coming, which is whether it really recognises
+rhythms. Read this page to set the machine up and that one the night before.
 
 There is deliberately no single command that starts both servers. Each has a
 log worth watching, and a wrapper that hid either of them would be one more
@@ -17,8 +22,9 @@ thing to debug while the room waits.
 
 ## The day before
 
-Do both of these the day before rather than at the venue. The first needs a
-network that works; the second only needs the machine you will present on.
+Do all three of these the day before rather than at the venue. Only the second
+works without a network, and the other two are the reason the day itself does
+not need one.
 
 ```
 pnpm rehearse
@@ -49,6 +55,18 @@ Analysed files come back in about 0.2 seconds on the day instead of 18 to 23,
 and the app still reports the answer as a cache hit, so nothing is pretended.
 It is also the honest way to find out that a recording cannot be measured at
 all — in an empty room rather than in front of tutors.
+
+Then record the whole flow once, while the network still works:
+
+```
+node scripts/record-demo.mjs docs/demo-backup.mp4 180
+```
+
+It captures the desktop with ffmpeg and prints a cue sheet — what to do at each
+point of the three minutes — before it starts. This is the only cover for a
+venue network that is dead rather than merely slow: the cache and demo mode both
+need the app to be reachable, and a recording does not. Play it back before you
+rely on it.
 
 ## On the day, in order
 
@@ -161,6 +179,10 @@ so, in demo mode as much as out of it.
 | Rendering a video of a 60-second song | about 30 seconds |
 
 ## If it goes wrong mid-demonstration
+
+These are the repairs. The sentence to say out loud while you make one — and
+what to say when there is no repair and you fall back to the recording — is in
+`docs/VIVA.md`.
 
 - **An upload is refused as not ready** — the analyser is still warming. The
   status on the page shows how far through it is. Talk over it.

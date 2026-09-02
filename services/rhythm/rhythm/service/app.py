@@ -134,12 +134,13 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
     # counts as a usable grid, with neither of them changing.
     from rhythm.analyze import _grid_is_thin
     from rhythm.beats import NoBeatDetectedError, pulses_per_bar, track_beats
+    from rhythm.classify import build_features
     from rhythm.decode import MAX_UPLOAD_DURATION_SEC, UnsupportedAudioError, decode
     from rhythm.embed import embed_audio
     from rhythm.excerpt import EXCERPT_SEC, WIDENED_EXCERPT_SEC, choose_excerpt
     from rhythm.groove import analyze_groove
     from rhythm.meter import detect_meter
-    from rhythm.models import ANALYSIS_SAMPLE_RATE, RhythmProfile
+    from rhythm.models import ANALYSIS_SAMPLE_RATE, LabelSource, RhythmProfile
     from rhythm.tempo import estimate_tempo
     from rhythm.version import ANALYZER_VERSION
     from rhythm.zeroshot import zero_shot_label
@@ -216,7 +217,40 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
     )
 
     embedding = embed_audio(excerpt, sr)
-    label, confidence = zero_shot_label(embedding, taxonomy)
+
+    # The trained head first, zero-shot behind it: the same order and the same
+    # fallback as rhythm.analyze.analyze(). Which one answered is RECORDED
+    # rather than left to be inferred - a model's naming and a zero-shot guess
+    # are not equally trustworthy, and labelSource is the only place the
+    # difference survives the wire. Nothing in the web app reads it yet.
+    #
+    # build_features gets the UNCLIPPED swing and syncopation, because that is
+    # what train/build_dataset.py fed the head at training time. Passing the
+    # clipped pair would move a marginal recording's feature vector away from
+    # the one the model was fitted on, in this code path only.
+    head = warmup.load_head()
+    label: str | None = None
+    confidence = 0.0
+    label_source: LabelSource = "zero_shot"
+
+    if head is not None:
+        label, confidence = head.predict(
+            build_features(
+                embedding=embedding,
+                tempo_bpm=tempo.bpm,
+                meter=meter,
+                swing_ratio=groove.swing_ratio,
+                syncopation_index=groove.syncopation_index,
+                fingerprint=groove.fingerprint,
+            )
+        )
+        if label is not None:
+            label_source = "classifier"
+
+    # Reached when there is no head, and when the head declined to stand behind
+    # its own answer. Both mean the same thing to the caller.
+    if label is None:
+        label, confidence = zero_shot_label(embedding, taxonomy)
 
     # Phase of the first downbeat relative to the start of the RECORDING. The
     # grid is measured against the excerpt, so the excerpt's own offset has to
@@ -236,7 +270,7 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
         embedding=embedding.tolist(),
         label=label,
         label_confidence=float(confidence),
-        label_source="zero_shot",
+        label_source=label_source,
     )
     yield DoneEvent(
         profile=profile,
@@ -494,7 +528,13 @@ def create_app(
             loop.call_soon_threadsafe(service_state.warmup_failed, _one_sentence(exc))
         else:
             logger.info("warm-up finished; %d rhythm families loaded", len(taxonomy))
-            loop.call_soon_threadsafe(service_state.warmup_succeeded, taxonomy)
+            # The naming path rides on /readyz because both of its values are
+            # working states that look identical from outside: a service whose
+            # trained head failed to load still starts, still answers, and still
+            # names rhythms - just not with the model somebody trained.
+            loop.call_soon_threadsafe(
+                service_state.warmup_succeeded, taxonomy, warmup.naming_path_detail()
+            )
 
     def _analysis_worker(
         loop: asyncio.AbstractEventLoop,

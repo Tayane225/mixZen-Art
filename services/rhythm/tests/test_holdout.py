@@ -120,7 +120,8 @@ def test_scoring_reports_label_agreement_over_the_named_classes() -> None:
         },
     ]
     assert score_holdout(measured)["labelAgreementWithSourceTags"] == pytest.approx(1.0), (
-        "every prediction here matches its true class exactly, so the agreement figure must read 1.0; "
+        "every prediction here matches its true class exactly, so the agreement "
+        "figure must read 1.0; "
         "anything less means the F1 computation itself is wrong, not that the classifier "
         "underperformed, and that distinction is what a reader of the acceptance report needs"
     )

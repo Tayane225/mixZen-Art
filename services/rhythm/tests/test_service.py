@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -47,11 +48,15 @@ from rhythm.service.app import (
 from rhythm.service.state import AdmissionGate, ServiceState
 from rhythm.service.warmup import (
     EMIT_COMMAND,
+    HEAD_PATH_ENV,
     TAXONOMY_PATH_ENV,
     WARMUP_SECONDS,
     TaxonomyUnavailableError,
     click_track_wav,
+    head_path,
+    load_head,
     load_taxonomy,
+    naming_path_detail,
     taxonomy_path,
 )
 from rhythm.service.wire import AnalysisFn, AnalysisRejection, WarmupFn
@@ -136,6 +141,51 @@ def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Every test gets an empty cache, so a hit is always something this test did."""
     monkeypatch.setenv(profile_cache.CACHE_DIR_ENV, str(tmp_path))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def isolated_head(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """No trained head unless the test puts one there. Yields where to put it.
+
+    Two things need isolating. The path, because a real head.joblib left on this
+    machine by a training run would otherwise decide what every test in this
+    file sees; and load_head's cache, because it is a process global and would
+    carry one test's answer into the next.
+    """
+    path = tmp_path / "head.joblib"
+    monkeypatch.setenv(HEAD_PATH_ENV, str(path))
+    load_head.cache_clear()
+    yield path
+    load_head.cache_clear()
+
+
+class StubPipeline:
+    """A fitted sklearn Pipeline, as far as load_head() inspects one.
+
+    A stand-in rather than a trained model because what is under test is the
+    inspection, not the arithmetic: fitting a real MLP over 716 features here
+    would cost seconds per test and prove nothing this does not.
+    """
+
+    def __init__(self, n_features_in: int) -> None:
+        self.n_features_in_ = n_features_in
+
+    def predict_proba(self, features: Any) -> Any:
+        raise AssertionError("load_head must inspect a head, never run it")
+
+
+def put_head(monkeypatch: pytest.MonkeyPatch, path: Path, pipeline: object) -> None:
+    """Make load_head() find a file at `path` and unpickle `pipeline` from it.
+
+    The file's contents are irrelevant because the unpickling is stubbed; what
+    matters is that it exists, since that is the test load_head applies first.
+    """
+    from rhythm.classify import RhythmClassifier
+
+    path.write_bytes(b"stands in for a joblib file")
+    monkeypatch.setattr(
+        RhythmClassifier, "load", classmethod(lambda cls, _path: cls(pipeline=pipeline))
+    )
 
 
 def client_for(
@@ -1004,6 +1054,143 @@ def test_the_warm_up_click_track_is_audio_of_the_expected_shape() -> None:
     assert sample_rate == ANALYSIS_SAMPLE_RATE
     assert audio.shape[0] == pytest.approx(WARMUP_SECONDS * ANALYSIS_SAMPLE_RATE, rel=0.01)
     assert float(abs(audio).max()) > 0.1, "the warm-up click track is silent"
+
+
+# ---------------------------------------------------------------------------
+# The trained head, which decides how rhythms get named
+# ---------------------------------------------------------------------------
+
+
+def test_the_head_is_found_from_the_source_file_not_the_working_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Same reason as the taxonomy: the service is started from wherever the
+    operator happens to be standing."""
+    monkeypatch.delenv(HEAD_PATH_ENV)
+    monkeypatch.chdir(tmp_path)
+    assert head_path().is_absolute()
+    assert head_path().name == "head.joblib"
+
+
+def test_no_trained_head_names_rhythms_zero_shot(isolated_head: Path) -> None:
+    """The state the service has been in since D1, and a working one. It must
+    not be an error, and it must be visible - a missing head is silent."""
+    assert not isolated_head.exists()
+    assert load_head() is None
+    assert "zero-shot" in naming_path_detail()
+    assert str(isolated_head) in naming_path_detail(), (
+        "the sentence on /readyz does not say WHERE the head was looked for, so an operator "
+        "who has just trained one cannot tell whether they put it in the wrong place"
+    )
+
+
+def test_a_corrupt_head_file_is_refused_and_says_so(
+    isolated_head: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The file is produced by a training run somewhere else, so a truncated or
+    half-copied one is ordinary rather than exotic."""
+    isolated_head.write_bytes(b"this is not a joblib file")
+
+    with caplog.at_level(logging.ERROR, logger="rhythm.service.warmup"):
+        assert load_head() is None
+
+    assert str(isolated_head) in caplog.text, (
+        "the load failure was swallowed without naming the file, which leaves an operator "
+        "with a service that quietly names rhythms the old way and no idea why"
+    )
+
+
+def test_a_head_that_unpickles_as_the_wrong_object_is_refused(
+    isolated_head: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """train_from_arrays returns a dict with the model INSIDE it, so dumping the
+    result rather than result["model"] is one keystroke away. It unpickles
+    perfectly and cannot predict anything."""
+    import joblib
+
+    joblib.dump({"macro_f1": 0.71}, isolated_head)
+
+    with caplog.at_level(logging.ERROR, logger="rhythm.service.warmup"):
+        assert load_head() is None
+
+    assert "dict" in caplog.text, (
+        "the refusal did not say what the file actually held, which is the one fact that "
+        "tells the operator they saved the wrong object"
+    )
+
+
+def test_a_head_fitted_on_the_wrong_features_is_refused(
+    isolated_head: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """train/evaluate.py fits two ablation heads that are narrower than the
+    vector this analyser builds. Either would load and then raise on every
+    upload, so it is caught once here instead of once per recording. 204 is the
+    width of the rhythm_only arm."""
+    put_head(monkeypatch, isolated_head, StubPipeline(n_features_in=204))
+
+    with caplog.at_level(logging.ERROR, logger="rhythm.service.warmup"):
+        assert load_head() is None
+
+    assert "204" in caplog.text, "the refusal did not report the width that was actually found"
+
+
+def test_a_usable_head_is_loaded_and_reported(
+    isolated_head: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rhythm.classify import FEATURE_DIM
+
+    put_head(monkeypatch, isolated_head, StubPipeline(n_features_in=FEATURE_DIM))
+
+    assert load_head() is not None
+    assert "trained head" in naming_path_detail()
+
+
+def test_the_head_is_loaded_once_for_the_whole_process(
+    isolated_head: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every analysis asks for it, and reading a model off disk per upload would
+    put file I/O on the one path that has nineteen seconds of work already."""
+    from rhythm.classify import FEATURE_DIM
+
+    put_head(monkeypatch, isolated_head, StubPipeline(n_features_in=FEATURE_DIM))
+
+    first = load_head()
+    assert first is not None
+    assert load_head() is first
+
+
+@pytest.mark.parametrize(
+    ("write_head", "expected"),
+    [(False, "zero-shot"), (True, "trained head")],
+    ids=["zero-shot", "classifier"],
+)
+def test_readiness_reports_which_naming_path_is_live(
+    isolated_head: Path, monkeypatch: pytest.MonkeyPatch, write_head: bool, expected: str
+) -> None:
+    """Both are working states and they are indistinguishable from outside: a
+    service whose head failed to load starts, answers, and names rhythms - just
+    not with the model somebody trained. /readyz is where that gets said."""
+    if write_head:
+        from rhythm.classify import FEATURE_DIM
+
+        put_head(monkeypatch, isolated_head, StubPipeline(n_features_in=FEATURE_DIM))
+
+    with ready_client() as client:
+        detail = client.get("/readyz").json()["detail"]
+
+    assert expected in detail, f"/readyz reported {detail!r}, which does not name a naming path"
+
+
+def test_an_unusable_head_leaves_the_service_analysing(isolated_head: Path) -> None:
+    """The point of every refusal above: naming falls back, nothing else does."""
+    isolated_head.write_bytes(b"this is not a joblib file")
+
+    with ready_client() as client:
+        assert client.get("/readyz").json()["status"] == "ready"
+        assert post_audio(client)[-1]["stage"] == "done", (
+            "a head that would not load stopped the analyser from measuring anything; the "
+            "fallback exists so that a bad model file costs a naming path, not the demo"
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -22,3 +22,12 @@ demo-profile.json
 # us redistribute it, and the manifest plus services/rhythm/eval/fetch_corpus.py
 # is the reproducible artefact anyway - anyone can re-fetch it in one command.
 services/rhythm/eval/corpus/
+
+# Generated training audio, the features precomputed from it and the head fitted
+# on those. Tens of megabytes, all of it derived: apps/web/scripts/generate-
+# training-set.ts rebuilds the audio from the taxonomy and
+# services/rhythm/train/README.md has the two commands that turn it back into a
+# model.
+services/rhythm/train/corpus/
+services/rhythm/train/*.npz
+services/rhythm/train/*.joblib

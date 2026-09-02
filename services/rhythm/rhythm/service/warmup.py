@@ -12,15 +12,29 @@ algorithm the first time it sees a given input shape. Skip it and that half
 lands on the first upload of the demonstration, which is the one moment it must
 not. So warm-up runs a real analysis, through the same function the endpoint
 calls, on a click track generated here.
+
+Warm-up also decides HOW rhythms get named. A trained head is loaded from disk
+when there is one and the analysis uses it; when there is not, or when the file
+on disk will not load, naming falls back to zero-shot CLAP. Both are working
+states, they are not equally trustworthy, and they are indistinguishable from
+outside - so which one is live is logged and published on /readyz.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
+from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rhythm.service.wire import AnalysisFn, Taxonomy
+
+if TYPE_CHECKING:
+    from rhythm.classify import RhythmClassifier
+
+logger = logging.getLogger("rhythm.service.warmup")
 
 # taxonomy.json is generated from the TypeScript source and is the one
 # canonical copy; the Python side reads it rather than keeping a second list
@@ -28,11 +42,17 @@ from rhythm.service.wire import AnalysisFn, Taxonomy
 TAXONOMY_PATH_ENV = "RHYTHM_TAXONOMY_PATH"
 EMIT_COMMAND = "pnpm --filter @repo/core schema:emit"
 
+# Where train_head.py's output is expected to be. Overridable because the file
+# is produced by a training run that may not have happened on this machine.
+HEAD_PATH_ENV = "RHYTHM_HEAD_PATH"
+
 # Resolved from __file__, never the cwd: the service is started from whatever
 # directory the operator happens to be in, and a relative path would work in
 # development and fail in the room.
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_SERVICE_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TAXONOMY_PATH = _REPO_ROOT / "packages" / "core" / "schema" / "taxonomy.json"
+DEFAULT_HEAD_PATH = _SERVICE_ROOT / "train" / "head.joblib"
 
 # Long enough to be a real analysis and short enough not to dominate startup.
 # 20s at 120bpm in 4/4 gives 40 beats and 10 bars - past MIN_GAPS_FOR_TEMPO and
@@ -93,6 +113,85 @@ def load_taxonomy() -> list[dict[str, str]]:
             )
         entries.append({"slug": slug, "description": description})
     return entries
+
+
+def head_path() -> Path:
+    override = os.environ.get(HEAD_PATH_ENV)
+    return Path(override) if override else DEFAULT_HEAD_PATH
+
+
+@lru_cache(maxsize=1)
+def load_head() -> RhythmClassifier | None:
+    """The trained classifier head, or None to name rhythms zero-shot instead.
+
+    Cached for the same reason rhythm.embed.load_clap is: it is a process-wide
+    model handle that warm-up pays for once and every analysis then reuses.
+
+    NOTHING in here may raise. The file is written by a training run that
+    happened elsewhere, so "there is no head" and "the head will not load" are
+    both ordinary, and neither is a reason for the analyser to refuse to start -
+    it named rhythms zero-shot for the whole of D1-D6 and can go on doing so.
+    The failure is loud in the log and on /readyz instead of fatal.
+
+    The import is deferred because a service with no head must not pay for
+    numpy and sklearn to find that out; see rhythm/runtime.py for why the
+    timing of the first numpy import in this process matters.
+    """
+    path = head_path()
+    if not path.exists():
+        logger.info("no trained head at %s; naming rhythms zero-shot", path)
+        return None
+
+    try:
+        from rhythm.classify import FEATURE_DIM, RhythmClassifier
+
+        head = RhythmClassifier.load(path)
+    except Exception:
+        logger.exception("the trained head at %s would not load; naming rhythms zero-shot", path)
+        return None
+
+    # joblib unpickles whatever was written, and what gets written by mistake is
+    # usually the report dict train_from_arrays returns rather than the model
+    # inside it. Asking now costs nothing and turns that into one line at
+    # startup instead of an AttributeError on the first upload of the demo.
+    if not callable(getattr(head.pipeline, "predict_proba", None)):
+        logger.error(
+            "the trained head at %s unpickled as %s, which cannot predict; "
+            "naming rhythms zero-shot",
+            path,
+            type(head.pipeline).__name__,
+        )
+        return None
+
+    # The analyser only ever builds the full concatenated feature vector, so a
+    # head fitted on one of train/evaluate.py's ablations is a different width
+    # and would raise on every single upload. One line here beats that.
+    width = getattr(head.pipeline, "n_features_in_", None)
+    if width != FEATURE_DIM:
+        logger.error(
+            "the trained head at %s reads %s features, not the %d this analyser builds; "
+            "naming rhythms zero-shot",
+            path,
+            width,
+            FEATURE_DIM,
+        )
+        return None
+
+    logger.info("naming rhythms with the trained head at %s", path)
+    return head
+
+
+def naming_path_detail() -> str:
+    """One sentence saying which of the two naming paths is live.
+
+    Published on /readyz so the operator can tell which one answered without
+    reading back through the log. It is worth publishing because the fallback is
+    silent by design: a head that failed to load leaves a service that starts,
+    answers and names rhythms - just not with the model somebody trained.
+    """
+    if load_head() is None:
+        return f"Naming rhythms zero-shot; no usable trained head at {head_path()}."
+    return f"Naming rhythms with the trained head at {head_path()}."
 
 
 def click_track_wav(
@@ -168,6 +267,13 @@ def run_warmup(analysis: AnalysisFn) -> Taxonomy:
     # first and the operator reads the fix immediately instead of watching a
     # progress bar advance towards a message that was already decided.
     taxonomy = load_taxonomy()
+
+    # Before configure_torch too, and for the second half of the same reason:
+    # this is cheap, and an operator who has just trained a head wants to know
+    # whether it loaded now rather than after a minute of watching torch import.
+    # It cannot fail the warm-up - load_head() swallows everything - so the only
+    # thing being bought here is the timing of the message.
+    load_head()
 
     configure_torch()
 

@@ -136,6 +136,18 @@ def run_holdout(
     from rhythm.analyze import analyze
     from rhythm.beats import NoBeatDetectedError
     from rhythm.decode import UnsupportedAudioError
+    from rhythm.service.warmup import load_head
+
+    # The whole point of this harness is to say whether training a head helped,
+    # and it could not: analyze() takes a classifier and this passed none, so
+    # every run re-measured zero-shot no matter what sat in train/. The before
+    # and after figures were the same measurement twice.
+    #
+    # load_head() returns None when there is no model, which is exactly the
+    # zero-shot path, so a repository with no trained head behaves as it always
+    # did. namingPath goes in the report because two runs with identical
+    # numbers and different naming paths would otherwise be indistinguishable.
+    head = load_head()
 
     taxonomy = _json.loads((audio_root / "taxonomy.json").read_text(encoding="utf-8"))
 
@@ -151,7 +163,9 @@ def run_holdout(
         # keep going, and report how many there were: a corpus the analyser
         # declines a third of is itself a finding worth reading.
         try:
-            profile = analyze((audio_root / row.path).read_bytes(), taxonomy)
+            profile = analyze(
+                (audio_root / row.path).read_bytes(), taxonomy, classifier=head
+            )
         except (UnsupportedAudioError, NoBeatDetectedError) as refusal:
             refused.append({"path": row.path, "slug": row.slug, "reason": str(refusal)})
             continue
@@ -169,6 +183,7 @@ def run_holdout(
 
     report = score_holdout(measured) | {
         "generatedOn": generated_on,
+        "namingPath": "trained head" if head is not None else "zero-shot",
         "clipsInManifest": len(measured) + len(refused),
         "clipsMeasured": len(measured),
         "clipsRefused": refused,

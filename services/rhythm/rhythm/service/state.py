@@ -62,11 +62,18 @@ class ServiceState:
     def warmup_started(self) -> None:
         self._started_at = self._clock()
 
-    def warmup_succeeded(self, taxonomy: Taxonomy) -> None:
+    def warmup_succeeded(self, taxonomy: Taxonomy, detail: str | None = None) -> None:
+        """Ready, and optionally one line about how this process is configured.
+
+        `detail` is not only for failures. A healthy service can still be
+        configured two ways that answer differently - today, naming rhythms with
+        a trained head or naming them zero-shot - and the operator has no other
+        way to tell which one is live from outside the process.
+        """
         self._warmup_took_sec = self._clock() - self._started_at
         self._taxonomy = taxonomy
         self._status = "ready"
-        self._detail = None
+        self._detail = detail
 
     def warmup_failed(self, detail: str) -> None:
         """Record the failure and stay alive.
