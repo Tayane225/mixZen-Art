@@ -2,7 +2,17 @@
 name = "mixzen-art"
 version = "0.0.0"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+# The workspace members are dependencies of the root ON PURPOSE. With an empty
+# list here, any `uv run` from the repo root syncs against a project that needs
+# nothing and STRIPS THE ENTIRE VENV - torch, fastapi, everything - which is
+# exactly what happened to `pnpm analyser` the first time somebody ran it cold.
+# Declaring the members makes every uv invocation from the root converge on the
+# full environment instead of an empty one.
+dependencies = ["rhythm", "video"]
+
+[tool.uv.sources]
+rhythm = { workspace = true }
+video = { workspace = true }
 
 [tool.uv.workspace]
 members = ["services/*"]

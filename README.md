@@ -76,8 +76,11 @@ far more reliable with one — see [Configuration](#configuration).
 
 ```bash
 pnpm install
-uv sync
+uv sync --all-packages
 ```
+
+`--all-packages` matters: a bare `uv sync` installs the workspace members but
+not their development groups, so tests and linters would be missing.
 
 ### Run
 

@@ -685,6 +685,16 @@ wheels = [
 name = "mixzen-art"
 version = "0.0.0"
 source = { virtual = "." }
+dependencies = [
+    { name = "rhythm" },
+    { name = "video" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "rhythm", editable = "services/rhythm" },
+    { name = "video", editable = "services/video" },
+]
 
 [[package]]
 name = "modal"
