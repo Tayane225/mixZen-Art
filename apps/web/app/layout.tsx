@@ -20,7 +20,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body>
+      {/* suppressHydrationWarning covers exactly one thing: browser
+          extensions (Grammarly among them) write their own attributes onto
+          <body> before React hydrates, and the mismatch warning that causes
+          is noise about someone else's DOM edit. It silences attribute
+          mismatches on THIS element only - children are still checked, so a
+          real hydration bug in the app still surfaces. */}
+      <body suppressHydrationWarning>
         <div className="shell">
           <header className="masthead">
             <a className="wordmark" href="/">

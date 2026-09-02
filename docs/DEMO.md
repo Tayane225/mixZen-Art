@@ -20,6 +20,13 @@ There is deliberately no single command that starts both servers. Each has a
 log worth watching, and a wrapper that hid either of them would be one more
 thing to debug while the room waits.
 
+## The browser you demo in
+
+Use a clean profile with no extensions. Grammarly and its kind inject
+attributes into the page before React loads, which triggers hydration
+warnings in dev and can draw popups over the app mid-demonstration. A fresh
+profile costs one minute and removes a whole category of on-stage surprise.
+
 ## The day before
 
 Do all three of these the day before rather than at the venue. Only the second
