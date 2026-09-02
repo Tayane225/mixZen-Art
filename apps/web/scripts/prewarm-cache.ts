@@ -153,7 +153,13 @@ async function main() {
       `(was ${before}) → ${MANIFEST}`,
   );
 
-  if (generated < plan.length) process.exitCode = 1;
+  // Non-zero only when there is no fallback at all. A partial run is the
+  // NORMAL outcome on a free quota that stops answering after a few calls, and
+  // it still banks what it got — failing the command there would break
+  // `rehearse` and skip seeding the market for no reason. Whether the cache is
+  // healthy enough to demo on is the pre-flight check's judgement to make, and
+  // it warns below three tracks.
+  if (tracks.length === 0) process.exitCode = 1;
 }
 
 await main();

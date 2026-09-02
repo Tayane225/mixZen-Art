@@ -2,11 +2,19 @@
   "name": "mixzen-art",
   "private": true,
   "packageManager": "pnpm@11.24.0",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "check-types": "turbo run check-types",
     "test": "turbo run test",
-    "lint": "turbo run lint"
+    "lint": "turbo run lint",
+    "dev": "pnpm --filter web dev",
+    "analyser": "uv run python -m rhythm.service",
+    "preflight": "node scripts/preflight.mjs",
+    "prewarm": "pnpm --filter web prewarm",
+    "seed-market": "pnpm --filter web exec tsx scripts/seed-market.ts",
+    "rehearse": "pnpm prewarm && pnpm seed-market"
   },
   "devDependencies": {
     "turbo": "2.10.12",

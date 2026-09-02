@@ -1120,3 +1120,236 @@ a {
 .video .status[data-tone='busy'] {
   border-left-color: var(--brass-dim);
 }
+
+/* ---- how it works ---- */
+
+/* A reading page, so the column is narrower than the shell and the type is
+   larger than the studio's: someone reads this from the back of a room while
+   the person who built it talks over it. */
+.about {
+  max-width: 58rem;
+  padding-bottom: 2rem;
+}
+
+.about-head {
+  display: grid;
+  gap: 1.1rem;
+  padding-bottom: 3rem;
+}
+
+.about-lead {
+  max-width: 46ch;
+  font-size: clamp(1.15rem, 1rem + 0.7vw, 1.5rem);
+  line-height: 1.45;
+}
+
+.about-sub {
+  max-width: 58ch;
+  font-size: clamp(0.98rem, 0.94rem + 0.2vw, 1.12rem);
+  color: color-mix(in oklab, var(--bone) 74%, transparent);
+}
+
+/* Rules, not boxes. Six bordered cards down a page would turn an explanation
+   into a list of features, and the studio and the market both already say that
+   a panel means "a thing the app is telling you", not "a paragraph". */
+.about-step,
+.about-note {
+  border-top: 1px solid var(--indigo-800);
+  padding: 2.2rem 0;
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+}
+
+/* The step number gets its own column once there is room for one, and folds
+   back above the heading when there is not. It is a marker for the eye moving
+   down the page, so it must never squeeze the text it is marking. */
+@media (min-width: 54rem) {
+  .about-step {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: 0 2.5rem;
+  }
+}
+
+.about-step-n {
+  color: var(--brass);
+  font-size: 0.8rem;
+  line-height: 2.2;
+}
+
+.about-step-body {
+  display: grid;
+  gap: 1rem;
+}
+
+.about-note {
+  gap: 1rem;
+}
+
+.about h2 {
+  font-size: clamp(1.5rem, 1.2rem + 1.1vw, 2.1rem);
+  max-width: 22ch;
+}
+
+/* Scoped to the step and section bodies rather than to `.about p`, which is
+   specific enough to beat `.about-lead` and was quietly flattening the opening
+   paragraph back down to body size. */
+.about-step-body p,
+.about-note p {
+  max-width: 62ch;
+  font-size: clamp(1.02rem, 0.96rem + 0.35vw, 1.22rem);
+  line-height: 1.62;
+}
+
+/* ---- where the measurement's time goes ---- */
+
+/* The one loud thing on the page. Four stage times in a sentence are four
+   numbers to hold in your head; drawn to scale they are one shape, and the
+   shape is the argument — beat tracking is most of the wait. */
+.about-figure {
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.about-figure h3 {
+  font-size: clamp(1.02rem, 0.98rem + 0.25vw, 1.2rem);
+  font-stretch: 108%;
+}
+
+.about-stages {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.about-stages > div {
+  display: grid;
+  gap: 0.3rem;
+}
+
+@media (min-width: 40rem) {
+  .about-stages > div {
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    gap: 0.3rem 1.2rem;
+    align-items: center;
+  }
+}
+
+/* Sentence case rather than the uppercase .data face: these are the names of
+   the pipeline's stages, and they are read as words, not scanned as data. */
+.about-stages dt {
+  font-size: clamp(0.92rem, 0.88rem + 0.2vw, 1.05rem);
+  color: color-mix(in oklab, var(--bone) 82%, transparent);
+}
+
+.about-stages dd {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+/* Two lengths in one bar: solid to the fastest run observed, faint on to the
+   slowest. A single averaged bar would print a precision the measurements do
+   not have. Stages with one figure set --lo and --hi equal and draw solid. */
+.about-bar {
+  height: 0.7rem;
+  border-radius: 1px;
+  background: linear-gradient(
+    to right,
+    var(--brass) 0 var(--lo),
+    color-mix(in oklab, var(--brass) 34%, transparent) var(--lo) var(--hi),
+    color-mix(in oklab, var(--indigo-800) 70%, transparent) var(--hi) 100%
+  );
+}
+
+/* .data uppercases, which turns a duration into "18-23S" - a capital S is
+   siemens, not seconds. Same exemption the listing meta line takes. */
+.about-bar-time {
+  font-size: 0.8rem;
+  text-align: right;
+  text-transform: none;
+  letter-spacing: 0.03em;
+  color: color-mix(in oklab, var(--bone) 80%, transparent);
+}
+
+/* The whole run and the cache hit are not stages, they are what the stages add
+   up to. A rule above them says so without a second heading. */
+.about-stages > div[data-role='summary'] {
+  border-top: 1px solid var(--indigo-800);
+  padding-top: 0.55rem;
+  margin-top: 0.2rem;
+}
+
+.about-stages > div[data-role='summary'] dt {
+  color: var(--bone);
+}
+
+.about-stages > div[data-role='summary'] .about-bar-time {
+  color: var(--bone);
+}
+
+.about-figure figcaption {
+  max-width: 62ch;
+  font-size: clamp(0.88rem, 0.86rem + 0.15vw, 1rem);
+  line-height: 1.55;
+  color: color-mix(in oklab, var(--bone) 66%, transparent);
+}
+
+/* ---- the limits ---- */
+
+.about-limits-lead {
+  color: color-mix(in oklab, var(--bone) 76%, transparent);
+}
+
+.about-limits {
+  display: grid;
+  gap: 1.3rem;
+  margin: 0.4rem 0 0;
+}
+
+/* Hairlines between the admissions rather than a border around each. Boxing
+   them would file them away as an appendix; they are the section a tutor
+   should read hardest. */
+.about-limits > div + div {
+  border-top: 1px solid var(--indigo-800);
+  padding-top: 1.3rem;
+}
+
+.about-limits dt {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 108%;
+  font-size: clamp(1.02rem, 0.96rem + 0.35vw, 1.22rem);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  max-width: 40ch;
+  text-wrap: balance;
+}
+
+.about-limits dd {
+  margin: 0.5rem 0 0;
+  max-width: 62ch;
+  font-size: clamp(0.98rem, 0.94rem + 0.3vw, 1.16rem);
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--bone) 80%, transparent);
+}
+
+.about-close {
+  border-top: 1px solid var(--indigo-800);
+  padding-top: 2rem;
+}
+
+.about-link {
+  font-size: clamp(0.98rem, 0.94rem + 0.2vw, 1.1rem);
+  color: var(--brass);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.about-link:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
