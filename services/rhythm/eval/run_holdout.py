@@ -122,12 +122,28 @@ def run_holdout(
     import json as _json
 
     from rhythm.analyze import analyze
+    from rhythm.beats import NoBeatDetectedError
+    from rhythm.decode import UnsupportedAudioError
 
     taxonomy = _json.loads((audio_root / "taxonomy.json").read_text(encoding="utf-8"))
 
     measured = []
+    refused: list[dict[str, str]] = []
+
     for row in load_manifest(manifest):
-        profile = analyze((audio_root / row.path).read_bytes(), taxonomy)
+        # A clip the analyser will not measure is a RESULT, not a crash. Real
+        # recordings include spoken word, ambient live mixes and material with
+        # no steady pulse at all, and the first such clip used to end the whole
+        # run with a traceback - which is how a corpus of synthetic click
+        # tracks lets you believe this path does not exist. Record the refusal,
+        # keep going, and report how many there were: a corpus the analyser
+        # declines a third of is itself a finding worth reading.
+        try:
+            profile = analyze((audio_root / row.path).read_bytes(), taxonomy)
+        except (UnsupportedAudioError, NoBeatDetectedError) as refusal:
+            refused.append({"path": row.path, "slug": row.slug, "reason": str(refusal)})
+            continue
+
         measured.append(
             {
                 "slug": row.slug,
@@ -139,7 +155,12 @@ def run_holdout(
             }
         )
 
-    report = score_holdout(measured) | {"generatedOn": generated_on}
+    report = score_holdout(measured) | {
+        "generatedOn": generated_on,
+        "clipsInManifest": len(measured) + len(refused),
+        "clipsMeasured": len(measured),
+        "clipsRefused": refused,
+    }
     out_report.parent.mkdir(parents=True, exist_ok=True)
     out_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
