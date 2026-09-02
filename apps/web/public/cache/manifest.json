@@ -6,9 +6,69 @@
       "rhythmSlug": "amapiano",
       "language": "en",
       "caption": "amapiano, South African house style with a deep resonant log-drum bassline, wide shaker and hi-hat patterns, airy piano chords and a spacious laid-back groove, 114 bpm, English vocals",
-      "generatedAt": "2026-09-01T15:39:42.089Z",
+      "generatedAt": "2026-09-02T06:30:42.979Z",
       "model": "ACE-Step",
       "seed": 3363313784
+    },
+    {
+      "audioUrl": "/cache/makossa-fr.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "makossa",
+      "language": "fr",
+      "caption": "makossa, Cameroonian dance groove with a driving four-on-the-floor pulse, popping slap bass, bright horn stabs and crisp offbeat guitar chanks, 115 bpm, French vocals",
+      "generatedAt": "2026-09-02T06:30:56.939Z",
+      "model": "ACE-Step",
+      "seed": 3581799133
+    },
+    {
+      "audioUrl": "/cache/afrobeat-unknown.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "afrobeat",
+      "language": "unknown",
+      "caption": "afrobeat, Nigerian groove with a deep interlocking drum pattern, shekere and conga layers, tight horn sections and long hypnotic one-chord vamps, 113 bpm",
+      "generatedAt": "2026-09-02T06:31:12.500Z",
+      "model": "ACE-Step",
+      "seed": 4227243668
+    },
+    {
+      "audioUrl": "/cache/gnawa-ar.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "gnawa",
+      "language": "ar",
+      "caption": "gnawa, Moroccan trance groove with a low booming guembri bass line, metallic qraqeb castanet triplets and a rolling compound six-eight swing, 110 bpm, 6/8, Arabic vocals",
+      "generatedAt": "2026-09-02T06:31:27.553Z",
+      "model": "ACE-Step",
+      "seed": 1590809260
+    },
+    {
+      "audioUrl": "/cache/samba-pt.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "samba",
+      "language": "pt",
+      "caption": "samba, Brazilian two-beat groove with surdo bass drum on the second beat, rapid tamborim and pandeiro subdivisions and a dense agogo and cuica texture, 115 bpm, 2/4, Portuguese vocals",
+      "generatedAt": "2026-09-02T06:31:49.884Z",
+      "model": "ACE-Step",
+      "seed": 3363313784
+    },
+    {
+      "audioUrl": "/cache/cumbia-es.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "cumbia",
+      "language": "es",
+      "caption": "cumbia, Colombian groove with a steady guacharaca scrape, accented offbeat bass, tumbadora patterns and a swaying mid-tempo lilt under accordion melodies, 100 bpm, Spanish vocals",
+      "generatedAt": "2026-09-02T06:32:04.732Z",
+      "model": "ACE-Step",
+      "seed": 3581799133
+    },
+    {
+      "audioUrl": "/cache/bhangra-pa.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "bhangra",
+      "language": "pa",
+      "caption": "bhangra, Punjabi groove driven by the loud dhol chaal pattern, with booming bass strokes, ringing treble stick accents and a strong danceable four-beat pulse, 118 bpm, Punjabi vocals",
+      "generatedAt": "2026-09-02T06:32:20.053Z",
+      "model": "ACE-Step",
+      "seed": 4227243668
     }
   ]
 }

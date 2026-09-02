@@ -9,7 +9,8 @@
     "start": "next start",
     "check-types": "tsc --noEmit",
     "test:unit": "vitest run",
-    "prewarm": "tsx scripts/prewarm-cache.ts"
+    "prewarm": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/prewarm-cache.ts",
+    "seed-market": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/seed-market.ts"
   },
   "dependencies": {
     "@repo/core": "workspace:*",

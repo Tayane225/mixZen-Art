@@ -13,7 +13,7 @@
     "analyser": "uv run python -m rhythm.service",
     "preflight": "node scripts/preflight.mjs",
     "prewarm": "pnpm --filter web prewarm",
-    "seed-market": "pnpm --filter web exec tsx scripts/seed-market.ts",
+    "seed-market": "pnpm --filter web seed-market",
     "rehearse": "pnpm prewarm && pnpm seed-market"
   },
   "devDependencies": {
