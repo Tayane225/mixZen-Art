@@ -93,8 +93,20 @@ def score_holdout(measured: list[dict[str, Any]]) -> dict[str, Any]:
     predicted = [m["label"] or "__unnamed__" for m in measured]
     classes = sorted(set(truth))
 
+    # An agreement figure of 0.0 has two completely different causes and the
+    # figure alone cannot tell them apart: a classifier that declines to name
+    # anything scores the same as one that names everything wrongly. The first
+    # is a threshold behaving conservatively; the second is a broken model. Any
+    # reading of the number needs this breakdown beside it.
+    named = [m for m in measured if m["label"]]
+    agreed = [m for m in named if m["label"] == m["slug"]]
+
     return {
         "n": len(measured),
+        "clipsNamed": len(named),
+        "clipsUnnamed": len(measured) - len(named),
+        "namedAndAgreedWithSourceTag": len(agreed),
+        "namesGiven": sorted({str(m["label"]) for m in named}),
         "tempoScored": len(with_tempo),
         "tempoAccuracy": tempo_hits / len(with_tempo) if with_tempo else None,
         "meterScored": len(with_meter),
