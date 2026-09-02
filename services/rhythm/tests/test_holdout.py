@@ -100,7 +100,7 @@ def test_scoring_counts_tempo_within_two_bpm_after_octave_resolution() -> None:
     )
 
 
-def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
+def test_scoring_reports_label_agreement_over_the_named_classes() -> None:
     measured = [
         {
             "slug": "samba",
@@ -119,8 +119,8 @@ def test_scoring_reports_macro_f1_over_the_named_classes() -> None:
             "label": "gnawa",
         },
     ]
-    assert score_holdout(measured)["macroF1"] == pytest.approx(1.0), (
-        "every prediction here matches its true class exactly, so macroF1 must read 1.0; "
+    assert score_holdout(measured)["labelAgreementWithSourceTags"] == pytest.approx(1.0), (
+        "every prediction here matches its true class exactly, so the agreement figure must read 1.0; "
         "anything less means the F1 computation itself is wrong, not that the classifier "
         "underperformed, and that distinction is what a reader of the acceptance report needs"
     )
@@ -137,7 +137,7 @@ def test_scoring_handles_an_unnamed_prediction() -> None:
             "label": None,
         },
     ]
-    assert score_holdout(measured)["macroF1"] == pytest.approx(0.0), (
+    assert score_holdout(measured)["labelAgreementWithSourceTags"] == pytest.approx(0.0), (
         "an unnamed (None) prediction must count as a miss against its true class, not be "
         "dropped from the computation -- silently dropping it would inflate the reported "
         "macro-F1 above the classifier's real, lower accuracy"

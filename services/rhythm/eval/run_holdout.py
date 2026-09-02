@@ -99,8 +99,19 @@ def score_holdout(measured: list[dict[str, Any]]) -> dict[str, Any]:
         "tempoAccuracy": tempo_hits / len(with_tempo) if with_tempo else None,
         "meterScored": len(with_meter),
         "meterAccuracy": meter_hits / len(with_meter) if with_meter else None,
-        "macroF1": float(
+        # NOT macroF1, deliberately. The name would invite reading this as
+        # classifier accuracy against the README's 0.70 gate, and it is not
+        # that: every `slug` in the corpus fetch_corpus.py builds is an
+        # uploader's metadata tag that nobody has listened to and confirmed.
+        # This measures how often the analyser agrees with a stranger's tag.
+        # A key that says so cannot be quoted as the gate by accident.
+        "labelAgreementWithSourceTags": float(
             f1_score(truth, predicted, average="macro", labels=classes, zero_division=0)
+        ),
+        "labelAgreementIsNotAccuracy": (
+            "Macro-F1 against the source's own genre tags, which are unverified. "
+            "This is not the classifier gate in eval/README.md; that needs slugs "
+            "someone has listened to and confirmed."
         ),
     }
 

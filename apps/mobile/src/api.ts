@@ -148,43 +148,49 @@ export async function generateSong(request: SongRequest): Promise<GeneratedTrack
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_BUDGET_MS);
 
-  let response: Response;
+  // The timer is cleared only once the body has been read, not once the headers
+  // land. A server that sends 200 and then stalls mid-body would otherwise hang
+  // the screen with no budget left watching it.
   try {
-    response = await fetch(`${baseUrl}/api/songs`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      // `profile` is always null: there is no upload analyser on this app, so
-      // the menu is what drives generation and the caption will carry the
-      // family's typical tempo and meter. Sending anything else would claim a
-      // measurement nobody made.
-      body: JSON.stringify({ ...request, profile: null }),
-      signal: controller.signal,
-    });
-  } catch (cause) {
-    if (controller.signal.aborted) {
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/api/songs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        // `profile` is always null: there is no upload analyser on this app, so
+        // the menu is what drives generation and the caption will carry the
+        // family's typical tempo and meter. Sending anything else would claim a
+        // measurement nobody made.
+        body: JSON.stringify({ ...request, profile: null }),
+        signal: controller.signal,
+      });
+    } catch {
+      if (controller.signal.aborted) {
+        throw new RequestFailed(
+          `The studio at ${baseUrl} did not answer within ${REQUEST_BUDGET_MS / 1000} seconds.`,
+        );
+      }
+      // fetch rejects for DNS, refused connections, unreachable hosts and a
+      // browser's CORS refusal alike, and React Native flattens all of them to
+      // "Network request failed". The address is worth more here than the
+      // reason, which the caller was never told.
       throw new RequestFailed(
-        `The studio at ${baseUrl} did not answer within ${REQUEST_BUDGET_MS / 1000} seconds.`,
+        `Could not reach the studio at ${baseUrl}. Check that \`pnpm dev\` is running on that machine and that this device is on the same network.`,
       );
     }
-    // fetch rejects for DNS, refused connections and unreachable hosts alike,
-    // and React Native flattens all of them to "Network request failed". The
-    // address is worth more here than the reason.
-    throw new RequestFailed(
-      `Could not reach the studio at ${baseUrl}. Check that \`pnpm dev\` is running on that machine and that this device is on the same network.`,
-    );
+
+    if (!response.ok) throw new RequestFailed(await refusal(response));
+
+    const body: unknown = await response.json().catch(() => null);
+    const track = parseTrack(body, baseUrl);
+    if (track === null) {
+      throw new RequestFailed(
+        `${baseUrl} answered, but not with a track. Check that the address points at the mixZen studio and not at something else on that port.`,
+      );
+    }
+
+    return track;
   } finally {
     clearTimeout(timer);
   }
-
-  if (!response.ok) throw new RequestFailed(await refusal(response));
-
-  const body: unknown = await response.json().catch(() => null);
-  const track = parseTrack(body, baseUrl);
-  if (track === null) {
-    throw new RequestFailed(
-      `${baseUrl} answered, but not with a track. Check that the address points at the mixZen studio and not at something else on that port.`,
-    );
-  }
-
-  return track;
 }
