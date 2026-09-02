@@ -17,3 +17,8 @@ __pycache__/
 *.mp4
 *.wav
 demo-profile.json
+
+# Held-out evaluation audio. Openly licensed, but not all of those licences let
+# us redistribute it, and the manifest plus services/rhythm/eval/fetch_corpus.py
+# is the reproducible artefact anyway - anyone can re-fetch it in one command.
+services/rhythm/eval/corpus/

@@ -52,7 +52,9 @@ dev = [
 ]
 
 [tool.pytest]
-testpaths = ["tests"]
+# eval/ holds its own tests next to the fetcher they cover, so they have to be
+# collected too - a test outside testpaths runs only when someone names it.
+testpaths = ["tests", "eval"]
 addopts = ["-ra", "--strict-markers"]
 pythonpath = ["."]
 # Pristine output is a convention here for a reason: three permanent warnings

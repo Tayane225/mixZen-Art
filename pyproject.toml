@@ -13,7 +13,10 @@ members = ["services/*"]
 # config, and loses services/rhythm's pythonpath and filterwarnings - so
 # collection fails and warnings-as-errors silently stops applying. Every task
 # in Plan 1a ran pytest with an explicit path, which is why this hid.
-testpaths = ["services/rhythm/tests"]
+# eval/ holds its own tests next to the fetcher they cover. Outside testpaths
+# they collect only when named explicitly, which is the same way the missing
+# table above hid.
+testpaths = ["services/rhythm/tests", "services/rhythm/eval"]
 pythonpath = ["services/rhythm"]
 addopts = ["-ra", "--strict-markers"]
 filterwarnings = [

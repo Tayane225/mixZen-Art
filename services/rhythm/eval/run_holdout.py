@@ -1,6 +1,10 @@
 """Score the analyzer against held-out real audio.
 
-Synthetic fixtures prove the analyzer is not broken; this proves it works.
+Synthetic fixtures prove the analyzer is not broken; this proves it works - as
+far as the manifest has been verified by hand, and no further. Clips with no
+established trueBpm or trueMeter are left out of those gates rather than scored
+against a stand-in, and the report says how many were scored. README.md's
+METHODOLOGY section sets out what today's corpus does and does not support.
 """
 
 from __future__ import annotations
@@ -22,8 +26,10 @@ TEMPO_TOLERANCE_BPM = 2.0
 class ManifestRow:
     path: str
     slug: str
-    true_bpm: float
-    true_meter: str
+    #: None when nobody has tapped this clip out against a metronome yet.
+    true_bpm: float | None
+    #: None when nobody has counted this clip's bar lines yet.
+    true_meter: str | None
     licence: str
     source_url: str
 
@@ -41,8 +47,14 @@ def load_manifest(manifest: Path) -> list[ManifestRow]:
                 ManifestRow(
                     path=raw["path"],
                     slug=raw["slug"],
-                    true_bpm=float(raw["trueBpm"]),
-                    true_meter=raw["trueMeter"],
+                    # An empty cell means UNKNOWN, and unknown is a fact worth
+                    # keeping. eval/fetch_corpus.py writes both columns empty
+                    # for every clip it fetches, because the only honest values
+                    # come from a person tapping along. Reading a blank as 0.0,
+                    # or refusing to load the row at all, would push the corpus
+                    # back towards being filled with invented ground truth.
+                    true_bpm=_optional_float(raw.get("trueBpm")),
+                    true_meter=(raw.get("trueMeter") or "").strip() or None,
                     licence=raw["licence"].strip(),
                     source_url=raw.get("sourceUrl", "").strip(),
                 )
@@ -50,15 +62,32 @@ def load_manifest(manifest: Path) -> list[ManifestRow]:
     return rows
 
 
+def _optional_float(raw: str | None) -> float | None:
+    return float(raw) if raw is not None and raw.strip() else None
+
+
 def score_holdout(measured: list[dict[str, Any]]) -> dict[str, Any]:
+    """Tempo, meter and classifier accuracy over the clips that can be scored.
+
+    A clip whose trueBpm or trueMeter is unknown is left out of that gate's
+    DENOMINATOR rather than counted as a miss or scored against a stand-in.
+    `tempoScored` and `meterScored` report how many clips each figure actually
+    rests on, so a 100% tempo accuracy over two verified clips out of forty
+    cannot be read as the acceptance gate having been met. Both accuracies are
+    null when nothing at all has been verified, which is the state the corpus
+    fetched by eval/fetch_corpus.py starts in.
+    """
     if not measured:
         raise ValueError("score_holdout: no measurements")
 
+    with_tempo = [m for m in measured if m["trueBpm"] is not None]
+    with_meter = [m for m in measured if m["trueMeter"]]
+
     tempo_hits = sum(
         abs(resolve_octave(m["bpm"], m["trueBpm"]) - m["trueBpm"]) <= TEMPO_TOLERANCE_BPM
-        for m in measured
+        for m in with_tempo
     )
-    meter_hits = sum(m["meter"] == m["trueMeter"] for m in measured)
+    meter_hits = sum(m["meter"] == m["trueMeter"] for m in with_meter)
 
     truth = [m["slug"] for m in measured]
     predicted = [m["label"] or "__unnamed__" for m in measured]
@@ -66,8 +95,10 @@ def score_holdout(measured: list[dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "n": len(measured),
-        "tempoAccuracy": tempo_hits / len(measured),
-        "meterAccuracy": meter_hits / len(measured),
+        "tempoScored": len(with_tempo),
+        "tempoAccuracy": tempo_hits / len(with_tempo) if with_tempo else None,
+        "meterScored": len(with_meter),
+        "meterAccuracy": meter_hits / len(with_meter) if with_meter else None,
         "macroF1": float(
             f1_score(truth, predicted, average="macro", labels=classes, zero_division=0)
         ),
