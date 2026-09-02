@@ -7,6 +7,9 @@ import type { Readable } from 'node:stream';
 
 import { MAX_DURATION_SEC } from '@repo/core/constants.ts';
 import { projectBeatGrid, type ProjectedGrid } from '@repo/core/beatgrid.ts';
+import { feltPulsesPerBar, meterFromPulses } from '@repo/core/meter.ts';
+import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { usableTempo } from '@repo/core/tempo.ts';
 
 import {
   RenderRejected,
@@ -48,6 +51,22 @@ const VIDEO_DIR = 'video';
 const MAX_STDERR_CHARS = 16_384;
 
 const MAX_TITLE_CHARS = 120;
+
+/**
+ * Families whose palette in render.py is filed under a different name than our
+ * slug. Only where one plainly corresponds: the taxonomy calls son clave
+ * "Son clave / Salsa", and salsa is the palette it means. Reggae and gamelan
+ * lose the style within the family — one-drop, kotekan — on the title card,
+ * which is the price of the colours those palettes were plainly written for.
+ *
+ * Nothing is added here on a resemblance. Baião is not samba and teental is not
+ * carnatic, so both keep the neutral palette rather than borrow a wrong one.
+ */
+const PALETTE_LABELS: Readonly<Record<string, string>> = {
+  'son-clave': 'salsa',
+  'reggae-one-drop': 'reggae',
+  'gamelan-kotekan': 'gamelan',
+};
 
 /** Progress counters, not failures — skipped when looking for what went wrong. */
 const PROGRESS_LINE = /^(frame=|size=|video:|\[mixzen\])/;
@@ -142,13 +161,14 @@ function prepare(request: VideoRequest, options: RenderOptions): Job {
   const publicDir = options.publicDir ?? join(process.cwd(), 'public');
   const audioFile = audioFileIn(publicDir, request.audioUrl);
   const durationSec = readDuration(request.durationSec);
+  const felt = feltGrid(request);
 
   let grid: ProjectedGrid;
   try {
     grid = projectBeatGrid({
-      tempoBpm: request.tempoBpm,
+      tempoBpm: felt.tempoBpm,
       downbeatOffsetMs: request.downbeatOffsetMs,
-      pulsesPerBar: request.pulsesPerBar,
+      pulsesPerBar: felt.pulsesPerBar,
       durationSec,
     });
   } catch (cause) {
@@ -171,16 +191,87 @@ function prepare(request: VideoRequest, options: RenderOptions): Job {
     spawn: options.spawn ?? defaultSpawn,
     title: typeof request.title === 'string' ? request.title.trim().slice(0, MAX_TITLE_CHARS) : '',
     durationSec,
-    tempoBpm: request.tempoBpm,
+    // The tempo the grid was built from, not the one that was measured. It is
+    // reported on the result as well, so beatCount and the tempo beside it
+    // describe the same grid; a result carrying the measured figure and a grid
+    // built from another would be two answers to one question.
+    tempoBpm: felt.tempoBpm,
     profile: {
       beats: grid.beats,
       downbeats: grid.downbeats,
-      tempoBpm: request.tempoBpm,
+      tempoBpm: felt.tempoBpm,
       // A family the renderer has no palette for falls through to its neutral
       // one, which is why an unrecognised label is passed on rather than dropped.
-      label: request.label,
+      label: rendererLabel(request.label),
     },
   };
+}
+
+/**
+ * The grid the video is cut on: the analyser's pulses regrouped into the pulse
+ * the music is felt in, with a beat tracker's octave error resolved.
+ *
+ * Neither number that comes back is the measurement the studio displays, and
+ * both differ from it deliberately — RhythmProfile.tempoBpm is a reading and
+ * stays one on screen, where this is a grid.
+ *
+ * The analyser counts a beat-level pulse and names the meter by how many of
+ * them fall in a bar, so a compound bar arrives as six, nine or twelve eighths.
+ * render.py flashes on every beat it is given and accents every downbeat, so
+ * handed the eighths a 6/8 song flashes six times a bar where the music has
+ * two. Regrouping is exact arithmetic rather than a judgement — three of the
+ * analyser's pulses make one felt pulse — and dividing the tempo by the same
+ * three leaves every bar line where it was measured.
+ *
+ * The octave fold comes after, applied to the felt tempo, because that is the
+ * figure a tempo range describes. It fires only on a reading the range calls
+ * impossible, and when it fires it changes what a beat is, so the bar it then
+ * marks is no longer the measured one. That is the better half of the trade:
+ * the reading it fires on was not a bar anyone could trust either.
+ */
+function feltGrid(request: VideoRequest): { tempoBpm: number; pulsesPerBar: number } {
+  const family = SEED_TAXONOMY.find((entry) => entry.slug === request.label) ?? null;
+  const range = family?.typicalTempoRange ?? null;
+  const meter = meterFromPulses(request.pulsesPerBar);
+
+  // A count the analyser would never report is not a meter to reason about.
+  // projectBeatGrid refuses the counts that are not whole bars, and the rest go
+  // through as they came rather than be regrouped by a rule that fits none.
+  if (meter === null) {
+    return { tempoBpm: usableTempo(request.tempoBpm, range), pulsesPerBar: request.pulsesPerBar };
+  }
+
+  const pulsesPerBar = feltPulsesPerBar(meter);
+
+  return {
+    tempoBpm: usableTempo((request.tempoBpm * pulsesPerBar) / request.pulsesPerBar, range),
+    pulsesPerBar,
+  };
+}
+
+/**
+ * The label render.py can act on.
+ *
+ * Its PALETTES are looked up by exact key and written with underscores, and the
+ * same string is drawn on the title card as label.replace("_", " ").upper().
+ * Our taxonomy slugs are hyphenated, so a slug passed through untouched both
+ * misses the palette plainly meant for it and shows on screen as
+ * REGGAE-ONE-DROP. render.py is verified and working, so the normalising is
+ * done here, where the profile is written.
+ *
+ * Two rules and no third: the handful of families whose palette is filed under
+ * another name are mapped above, and everything else only has its separator
+ * changed to the one render.py writes its own keys in. That fixes the card for
+ * every family without claiming a palette for any family that has none.
+ */
+function rendererLabel(label: string | null): string | null {
+  const slug = (label ?? '').trim().toLowerCase();
+
+  // render.py reads "" and null identically; null is the one that says nothing
+  // was named rather than that something empty was.
+  if (slug === '') return null;
+
+  return PALETTE_LABELS[slug] ?? slug.replace(/-/g, '_');
 }
 
 async function run(job: Job): Promise<RenderResult> {

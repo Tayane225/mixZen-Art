@@ -106,6 +106,46 @@ function flag(args: readonly string[], name: string): string {
   return at === -1 ? '' : (args[at + 1] ?? '');
 }
 
+/** What render.py reads from --profile. */
+interface Profile {
+  beats: number[];
+  downbeats: number[];
+  tempoBpm: number;
+  label: string | null;
+}
+
+/** The profile a request produces, with nothing rendered. */
+async function profileOf(over: Partial<VideoRequest> = {}): Promise<Profile> {
+  let profile: Profile | undefined;
+
+  await renderVideo(
+    request(over),
+    options({
+      spawn: fakeSpawn(({ args, child }) => {
+        profile = JSON.parse(readFileSync(flag(args, '--profile'), 'utf8')) as Profile;
+        child.exit(0);
+      }),
+    }),
+  );
+
+  if (profile === undefined) throw new Error('the renderer was started without a profile');
+  return profile;
+}
+
+/**
+ * One bar of the grid, as render.py will see it: how many beats it flashes on
+ * between two accents, and how long that is.
+ */
+function barIn(profile: Profile): { beats: number; seconds: number } {
+  const [first, second] = [profile.downbeats.at(0), profile.downbeats.at(1)];
+  if (first === undefined || second === undefined) throw new Error('fewer than two downbeats');
+
+  return {
+    beats: profile.beats.filter((at) => at >= first && at < second).length,
+    seconds: second - first,
+  };
+}
+
 describe('renderVideo', () => {
   it('writes a profile whose downbeats are beats the renderer will match', async () => {
     let profile: unknown;
@@ -197,6 +237,81 @@ describe('renderVideo', () => {
     expect(existsSync(profileFile)).toBe(false);
   });
 
+  it('cuts a compound bar in the two pulses it is felt in, not its six eighths', async () => {
+    // Gnawa as the analyser reports it: six pulses to the bar at the eighth
+    // rate, which is 300 where the music is felt at 100.
+    const profile = await profileOf({
+      label: 'gnawa',
+      pulsesPerBar: 6,
+      tempoBpm: 300,
+      downbeatOffsetMs: 0,
+      durationSec: 24,
+    });
+
+    expect(profile.tempoBpm).toBeCloseTo(100, 6);
+
+    const bar = barIn(profile);
+    expect(bar.beats).toBe(2);
+    // Regrouping must not move the bar: six eighths at 300 is 1.2 seconds, and
+    // so are the two dotted pulses that replace them.
+    expect(bar.seconds).toBeCloseTo((6 * 60) / 300, 6);
+  });
+
+  it('keeps an uneven bar whole, since equal marks would land on none of it', async () => {
+    // Rachenitsa: seven eighths grouped 2+2+3, felt in three groups no even
+    // grid can place.
+    const profile = await profileOf({
+      label: 'rachenitsa',
+      pulsesPerBar: 7,
+      tempoBpm: 160,
+      downbeatOffsetMs: 0,
+      durationSec: 24,
+    });
+
+    expect(profile.tempoBpm).toBe(160);
+    expect(barIn(profile).beats).toBe(7);
+  });
+
+  it('cuts to a tempo with the tracker’s octave resolved, not to the reading', async () => {
+    // The 3/4 probe: 96bpm measured as 288, with nothing naming the family.
+    const profile = await profileOf({
+      label: null,
+      pulsesPerBar: 3,
+      tempoBpm: 288,
+      downbeatOffsetMs: 0,
+      durationSec: 24,
+    });
+
+    expect(profile.tempoBpm).toBeCloseTo(96, 6);
+    expect(barIn(profile).beats).toBe(3);
+  });
+
+  it('reports the tempo the grid was built from, so beatCount agrees with it', async () => {
+    const result = await renderVideo(
+      request({ label: null, pulsesPerBar: 3, tempoBpm: 288, durationSec: 24 }),
+      options(),
+    );
+
+    expect(result.tempoBpm).toBeCloseTo(96, 6);
+    expect(result.beatCount).toBeLessThan(50);
+  });
+
+  it('sends the palette key render.py files a family under', async () => {
+    // Hyphenated slugs miss palettes plainly written for them, and reach the
+    // title card as REGGAE-ONE-DROP.
+    expect((await profileOf({ label: 'reggae-one-drop' })).label).toBe('reggae');
+    expect((await profileOf({ label: 'gamelan-kotekan' })).label).toBe('gamelan');
+    expect((await profileOf({ label: 'son-clave' })).label).toBe('salsa');
+  });
+
+  it('writes a label the title card can read, for a family with no palette', async () => {
+    // render.py draws label.replace("_", " ").upper(), so the separator alone
+    // decides between COUPE DECALE and COUPE-DECALE. No palette is claimed.
+    expect((await profileOf({ label: 'coupe-decale' })).label).toBe('coupe_decale');
+    expect((await profileOf({ label: 'baiao' })).label).toBe('baiao');
+    expect((await profileOf({ label: null })).label).toBeNull();
+  });
+
   it('refuses a path that climbs out of public/, before starting anything', async () => {
     const spawn = vi.fn(fakeSpawn());
 
@@ -225,9 +340,19 @@ describe('renderVideo', () => {
   });
 
   it('refuses a tempo the beat grid will not project', async () => {
-    await expect(renderVideo(request({ tempoBpm: 600 }), options())).rejects.toThrow(
+    // 7 bpm, not 600. Octave folding now rescues 600 — it thirds cleanly to a
+    // usable 200 — so it no longer reaches the grid's guard at all. 7 has no
+    // octave that lands anywhere plausible, so it arrives unfolded and is
+    // refused, which is what this test is actually about.
+    await expect(renderVideo(request({ tempoBpm: 7 }), options())).rejects.toThrow(
       'cannot be cut to a beat grid',
     );
+  });
+
+  it('folds an octave error instead of refusing a song it could render', async () => {
+    const rendered = await renderVideo(request({ tempoBpm: 600 }), options());
+
+    expect(rendered.tempoBpm).toBe(200);
   });
 
   it('refuses audio longer than the render budget was sized for', async () => {

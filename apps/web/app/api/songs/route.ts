@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
 import { ACE_STEP_VOCAL_LANGUAGES } from '@repo/core/languages.ts';
 import { captionFrom } from '@repo/core/caption.ts';
+import { usableTempo } from '@repo/core/tempo.ts';
 import { RhythmProfile } from '@repo/core/schemas.ts';
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
@@ -111,7 +112,17 @@ export async function POST(request: Request) {
   const [low, high] = describing?.typicalTempoRange ?? [0, 0];
   const caption = captionFrom(
     {
-      tempoBpm: measured?.tempoBpm ?? Math.round((low + high) / 2),
+      // Not the tempo the studio displays, and that is deliberate.
+      // RhythmProfile.tempoBpm is a measurement and stays one on screen; a beat
+      // tracker that counted a compound bar in eighths reports 288 where the
+      // music is 96, and "288 bpm" in a caption briefs the generator for a song
+      // nobody asked for. usableTempo resolves that octave against the family's
+      // typical range where a family is named, and against a generic plausible
+      // one where none is. The screen and the caption then disagree, which is
+      // the point: one reports what was measured, the other what to generate.
+      tempoBpm: measured
+        ? usableTempo(measured.tempoBpm, describing?.typicalTempoRange ?? null)
+        : Math.round((low + high) / 2),
       meter: measured?.meter ?? describing?.typicalMeter ?? '4/4',
       // The taxonomy descriptions were written to describe the SOUND, which is
       // what a text-conditioned generator can act on. A bare slug is a name;
