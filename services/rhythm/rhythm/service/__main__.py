@@ -29,6 +29,49 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8001
 
 
+def port_check(host: str, port: int) -> str | None:
+    """One clear sentence when the port is taken, or None to proceed.
+
+    Without this, a second `pnpm analyser` reached uvicorn, which binds AFTER
+    the startup hook has already launched the warm-up thread. The bind failed,
+    shutdown raced the warm-up, and librosa's lazy imports blew up with
+    "can't register atexit after shutdown" - sixty lines of traceback burying
+    the only fact that mattered. An operator at a venue read all of that and
+    concluded the analyser was broken, when an analyser was already running.
+
+    A healthz probe tells the two cases apart: an analyser already on the port
+    is the operator's goal already met, not an error.
+    """
+    import socket
+    import urllib.error
+    import urllib.request
+
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.bind((host, port))
+        return None  # free; the tiny race left is uvicorn's to lose
+    except OSError:
+        pass
+    finally:
+        probe.close()
+
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/healthz", timeout=3) as answer:
+            healthy = answer.status == 200
+    except (urllib.error.URLError, OSError, TimeoutError):
+        healthy = False
+
+    if healthy:
+        return (
+            f"An analyser is already running on {host}:{port} - nothing to start. "
+            f"Use it, or stop it first if you meant to restart."
+        )
+    return (
+        f"Port {port} on {host} is taken by something that is not answering like the "
+        f"analyser. Stop whatever holds it, or set RHYTHM_PORT to another port."
+    )
+
+
 def main() -> None:
     host = os.environ.get("RHYTHM_HOST", DEFAULT_HOST)
     port = int(os.environ.get("RHYTHM_PORT", DEFAULT_PORT))
@@ -44,6 +87,15 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s %(message)s"
     )
+
+    # Checked BEFORE uvicorn so a taken port is one sentence, not a bind error
+    # racing the warm-up thread into a sixty-line shutdown traceback.
+    refusal = port_check(host, port)
+    if refusal is not None:
+        already_running = "already running" in refusal
+        logging.getLogger("rhythm.service").info(refusal)
+        # An analyser already up is the outcome the command exists to reach.
+        raise SystemExit(0 if already_running else 1)
 
     # An app INSTANCE, not an import string, and workers is left at its default
     # of one. Both matter: an import string would let uvicorn re-import the

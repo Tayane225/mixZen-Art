@@ -22,6 +22,7 @@ import asyncio
 import json
 import logging
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -411,9 +412,7 @@ def test_a_defaulted_meter_is_never_reported_as_measured() -> None:
 
 
 @pytest.mark.parametrize(("beats", "downbeats"), [(40, 1), (1, 10), (0, 0)])
-def test_a_grid_without_bar_lines_is_never_reported_as_measured(
-    beats: int, downbeats: int
-) -> None:
+def test_a_grid_without_bar_lines_is_never_reported_as_measured(beats: int, downbeats: int) -> None:
     assert meter_was_measured(beats=beats, downbeats=downbeats, pulses_per_bar=4) is False
 
 
@@ -572,9 +571,7 @@ def test_each_event_is_flushed_as_its_own_write() -> None:
         ("no_beat_detected", "The analyser found too few beats in that recording."),
     ],
 )
-def test_a_rejected_file_ends_the_stream_with_its_documented_code(
-    code: Any, message: str
-) -> None:
+def test_a_rejected_file_ends_the_stream_with_its_documented_code(code: Any, message: str) -> None:
     """200 with an error line, not an HTTP error status. The contract says the
     LAST line is the error event, so a client has one code path for "your file
     cannot be analysed" whether it was found before decoding or during it."""
@@ -615,10 +612,7 @@ def test_the_cap_still_holds_when_the_size_is_never_declared() -> None:
     full before anyone objected."""
 
     def chunks() -> Iterator[bytes]:
-        yield (
-            b"--edge\r\n"
-            b'Content-Disposition: form-data; name="file"; filename="t.wav"\r\n\r\n'
-        )
+        yield (b'--edge\r\nContent-Disposition: form-data; name="file"; filename="t.wav"\r\n\r\n')
         for _ in range(64):
             yield b"x" * 1024
         yield b"\r\n--edge--\r\n"
@@ -655,12 +649,7 @@ def test_the_byte_cap_is_checked_before_any_analysis_runs() -> None:
 def test_a_multipart_form_with_no_file_part_is_a_client_error() -> None:
     """A JobErrorCode here would tell the user their audio was rejected when
     they never sent any. That is the caller's bug, and it gets a 400."""
-    body = (
-        b"--edge\r\n"
-        b'Content-Disposition: form-data; name="notafile"\r\n\r\n'
-        b"x\r\n"
-        b"--edge--\r\n"
-    )
+    body = b'--edge\r\nContent-Disposition: form-data; name="notafile"\r\n\r\nx\r\n--edge--\r\n'
     with ready_client() as client:
         response = client.post(
             "/analyze",
@@ -1341,3 +1330,63 @@ def test_threading_is_not_used_to_run_two_analyses_at_once() -> None:
         f"two analyses overlapped ({seen}); the max_workers=1 executor is what guarantees "
         "each one gets the whole machine"
     )
+
+
+class TestPortCheck:
+    """The pre-flight that turned a sixty-line bind traceback into a sentence."""
+
+    def test_a_free_port_lets_the_service_proceed(self) -> None:
+        from rhythm.service.__main__ import port_check
+
+        # An ephemeral bind-and-release proves the port is genuinely free.
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        assert port_check("127.0.0.1", port) is None
+
+    def test_a_port_held_by_something_else_is_one_clear_refusal(self) -> None:
+        from rhythm.service.__main__ import port_check
+
+        holder = socket.socket()
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        port = holder.getsockname()[1]
+        try:
+            message = port_check("127.0.0.1", port)
+        finally:
+            holder.close()
+
+        assert message is not None
+        assert "not answering like the" in message
+        assert "RHYTHM_PORT" in message
+
+    def test_an_analyser_already_on_the_port_is_the_goal_already_met(self) -> None:
+        import http.server
+        import threading
+
+        from rhythm.service.__main__ import port_check
+
+        class Healthz(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's API
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Healthz)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            message = port_check("127.0.0.1", server.server_address[1])
+        finally:
+            server.shutdown()
+            # shutdown() only stops the serve loop; the listening socket stays
+            # open until server_close(), and this suite turns that
+            # ResourceWarning into a failure - correctly.
+            server.server_close()
+
+        assert message is not None
+        assert "already running" in message
