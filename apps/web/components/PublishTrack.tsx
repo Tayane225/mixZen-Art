@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { GeneratedTrack } from '../lib/generation/types';
 import {
@@ -63,11 +63,20 @@ export function PublishTrack({
   const [note, setNote] = useState<string | null>(null);
   const [published, setPublished] = useState<Listing | null>(null);
 
+  /**
+   * The disabled button already stops a second click, but only after React has
+   * re-rendered. Two clicks inside one tick both get through and publish the
+   * same track twice — I did exactly that while testing. A ref is set
+   * synchronously, so it holds regardless of render timing.
+   */
+  const publishing = useRef(false);
+
   const price = readPrice(priceText, currency);
   const digits = fractionDigitsFor(currency);
 
   async function publish(event: React.FormEvent): Promise<void> {
     event.preventDefault();
+    if (publishing.current) return;
 
     if (!price.ok) {
       setTone('error');
@@ -75,6 +84,7 @@ export function PublishTrack({
       return;
     }
 
+    publishing.current = true;
     setTone('working');
     setNote('Copying the audio into this app, then writing the listing.');
 
@@ -114,6 +124,10 @@ export function PublishTrack({
     } catch {
       setTone('error');
       setNote('The request never reached the market. Nothing was published.');
+    } finally {
+      // Cleared on every path, including the refusal returns above, so a
+      // corrected title and a second attempt still work.
+      publishing.current = false;
     }
   }
 
