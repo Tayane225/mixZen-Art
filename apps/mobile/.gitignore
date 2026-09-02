@@ -1,0 +1,11 @@
+# Expo's per-machine state: the dev-server cache and the resolved config.
+/.expo/
+
+# `expo export` output. Rebuilt from source by `pnpm --filter mobile exec expo
+# export`, and 500KB of bundle per run is not worth keeping.
+/dist/
+
+# Native projects, if `expo prebuild` is ever run here. This app is managed and
+# runs under Expo Go; the generated ios/ and android/ trees are build output.
+/ios/
+/android/
