@@ -341,10 +341,22 @@ export default function Studio() {
     setMessage('Writing a caption from the rhythm, then generating. This takes about twenty seconds.');
 
     try {
+      // The measurement goes with the request whenever the upload is what is
+      // driving — the route prefers its real tempo and meter over the family's
+      // typical figures. When the menu is driving there is nothing measured to
+      // send, and sending a profile from an unrelated file would caption the
+      // song with a tempo nobody asked for.
       const response = await fetch('/api/songs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title, prompt, lyrics, language, rhythm }),
+        body: JSON.stringify({
+          title,
+          prompt,
+          lyrics,
+          language,
+          rhythm,
+          profile: rhythmSource === 'library' ? null : (measured?.profile ?? null),
+        }),
       });
 
       if (!response.ok) {
@@ -711,7 +723,26 @@ export default function Studio() {
             <p>{message}</p>
           </div>
 
-          {track && <TrackResult track={track} />}
+          {track && (
+            <TrackResult
+              track={track}
+              title={title}
+              rhythmSlug={rhythm}
+              // Only when the upload drove this song. With the menu driving,
+              // the video falls back to the family's typical tempo and says so,
+              // which beats projecting a grid from a file this track ignored.
+              rhythm={
+                rhythmSource === 'library' || measured === null
+                  ? null
+                  : {
+                      tempoBpm: measured.profile.tempoBpm,
+                      downbeatOffsetMs: measured.profile.downbeatOffsetMs,
+                      pulsesPerBar: measured.beats?.pulsesPerBar ?? 4,
+                      meterMeasured: measured.beats?.meterMeasured ?? false,
+                    }
+              }
+            />
+          )}
         </div>
       </section>
     </main>
