@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 
+import { DEFAULT_SPACE } from '../generation/zerogpu.ts';
 import { insertListing, readProvenance } from './store.ts';
 import {
   CURRENCIES,
@@ -74,6 +75,13 @@ export interface PublishOptions {
    * of nothing on a machine with two cores.
    */
   maxBytes?: number;
+  /**
+   * The hosts a remote track may be fetched from. Defaults to the generation
+   * Space (plus MIXZEN_SPACE_URL when set). This is the SSRF boundary: the
+   * server dereferences this URL, so anything not on the list is refused
+   * before a single byte is requested.
+   */
+  allowedHosts?: readonly string[];
 }
 
 interface Audio {
@@ -95,7 +103,7 @@ export async function publish(
   const currency = readCurrency(request.currency);
   const priceMinor = readPrice(request.priceMinor);
   const durationSec = readDuration(request.durationSec);
-  const source = readSource(request.sourceUrl);
+  const source = readSource(request.sourceUrl, allowedRemoteHosts(options.allowedHosts));
 
   const provenance = readProvenance(request.provenance);
   if (!provenance) {
@@ -271,7 +279,7 @@ function extensionFromPath(path: string): string {
   return KNOWN_EXTENSIONS.has(extension) ? extension : DEFAULT_EXTENSION;
 }
 
-function readSource(sourceUrl: string): Source {
+function readSource(sourceUrl: string, allowedHosts: ReadonlySet<string>): Source {
   const value = typeof sourceUrl === 'string' ? sourceUrl.trim() : '';
   if (value === '') throw new PublishRejected('There is no track to publish.');
 
@@ -292,7 +300,68 @@ function readSource(sourceUrl: string): Source {
     throw new PublishRejected(`Audio is only read over http or https, not ${parsed.protocol}//.`);
   }
 
+  // The SSRF boundary. The server, not the browser, fetches this URL, so a URL
+  // pointing at the loopback interface, a private network, or the cloud
+  // metadata endpoint would turn a publish into a request the attacker cannot
+  // otherwise make. A private-address literal gets its own message because it
+  // is the telling case; an off-list public host gets the general one.
+  if (isPrivateHost(parsed.hostname)) {
+    throw new PublishRejected(
+      `${clip(value)} is an address on this machine or a private network, and a track is never fetched from one.`,
+    );
+  }
+  if (!allowedHosts.has(parsed.host.toLowerCase())) {
+    throw new PublishRejected(
+      `A track is only fetched from where this app generates them, not from ${clip(value)}.`,
+    );
+  }
+
   return { kind: 'remote', url: parsed.toString() };
+}
+
+/**
+ * The remote hosts a publish may fetch from. Derived from where the app
+ * actually generates — the built-in Space and MIXZEN_SPACE_URL when set — so
+ * the allowlist cannot drift from the generator. Tests inject their own.
+ */
+function allowedRemoteHosts(explicit?: readonly string[]): ReadonlySet<string> {
+  if (explicit) return new Set(explicit.map((h) => h.toLowerCase()));
+
+  const hosts = new Set<string>();
+  for (const raw of [DEFAULT_SPACE, process.env['MIXZEN_SPACE_URL']]) {
+    if (!raw) continue;
+    try {
+      hosts.add(new URL(raw).host.toLowerCase());
+    } catch {
+      // A malformed env var narrows the allowlist rather than widening it.
+    }
+  }
+  return hosts;
+}
+
+/**
+ * Whether a hostname names this machine or a network only reachable from it.
+ * Belt-and-braces beside the allowlist: even if the allowlist were ever
+ * widened, a literal internal address stays refused. It does not chase DNS —
+ * the allowlist is a fixed public host, so a name resolving inward is not a
+ * vector here, and resolving names in a request path is its own risk.
+ */
+function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === '::1') return true;
+  if (h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
+
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 0 || a === 127) return true; // this-host, loopback
+  if (a === 10) return true; // private
+  if (a === 169 && b === 254) return true; // link-local, incl. cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // private
+  if (a === 192 && b === 168) return true; // private
+  return false;
 }
 
 function requiredText(value: unknown, what: string, cap: number): string {

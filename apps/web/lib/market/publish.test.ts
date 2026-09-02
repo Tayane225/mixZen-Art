@@ -340,3 +340,67 @@ describe('what publish refuses before it reads anything', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('publish refuses a sourceUrl the server should never fetch (SSRF)', () => {
+  // The audio is fetched by the SERVER, so an attacker who can POST to
+  // /api/market chooses a URL the server dereferences. Without a host guard
+  // that reaches the loopback interface, the cloud metadata endpoint, and any
+  // service on the private network. "Pas besoin d'être un hackeur": it is a
+  // JSON body. The only remote host a real publish ever needs is the Space the
+  // app generates from.
+
+  it('refuses the loopback interface, and does not fetch it', async () => {
+    await expect(
+      publish(request({ sourceUrl: 'http://127.0.0.1:8001/readyz' }), options()),
+    ).rejects.toBeInstanceOf(PublishRejected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses localhost by name', async () => {
+    await expect(
+      publish(request({ sourceUrl: 'http://localhost:3000/api/market' }), options()),
+    ).rejects.toBeInstanceOf(PublishRejected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses the cloud metadata address', async () => {
+    await expect(
+      publish(request({ sourceUrl: 'http://169.254.169.254/latest/meta-data/' }), options()),
+    ).rejects.toBeInstanceOf(PublishRejected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a private-network address', async () => {
+    await expect(
+      publish(request({ sourceUrl: 'http://192.168.1.10/secret.mp3' }), options()),
+    ).rejects.toBeInstanceOf(PublishRejected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an arbitrary public host that is not the generation Space', async () => {
+    await expect(
+      publish(request({ sourceUrl: 'https://evil.example.com/track.mp3' }), options()),
+    ).rejects.toBeInstanceOf(PublishRejected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still fetches the legitimate generation Space', async () => {
+    fetchMock.mockResolvedValue(audio(AUDIO, 'audio/mpeg'));
+
+    const listing = await publish(request(), options());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(listing.audioUrl.startsWith('/market/')).toBe(true);
+  });
+
+  it('honours an injected host allowlist for a self-hosted Space', async () => {
+    fetchMock.mockResolvedValue(audio(AUDIO, 'audio/mpeg'));
+
+    const listing = await publish(
+      request({ sourceUrl: 'https://my-space.hf.space/gradio_api/file=/tmp/out.mp3' }),
+      options({ allowedHosts: ['my-space.hf.space'] }),
+    );
+
+    expect(listing.audioUrl.startsWith('/market/')).toBe(true);
+  });
+})
