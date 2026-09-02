@@ -20,7 +20,7 @@ import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
  */
 
 export const metadata: Metadata = {
-  title: 'How it works — mixZen Art',
+  title: 'How it works · mixZen Art',
   description:
     'The pipeline end to end: what each stage measures, how long it takes on a laptop with no GPU, and where it is wrong.',
 };
@@ -89,7 +89,7 @@ export default function About() {
             The studio opens on {SEED_TAXONOMY.length} rhythm families drawn from {REGIONS.length}{' '}
             regions: {/* Comma-terminated rather than joined with a final "and", because
                           half these region names contain an "and" of their own. */}
-            {REGIONS.join(', ')}. Choosing one skips measurement — the family already carries a
+            {REGIONS.join(', ')}. Choosing one skips measurement: the family already carries a
             typical tempo and meter, and those are what drive the caption.
           </p>
           <p>
@@ -106,7 +106,7 @@ export default function About() {
           <h2>Measure the rhythm</h2>
           <p>
             Measurement does not look at the whole file. It scores every 30-second window by the
-            tenth percentile of its frame loudness — the floor, not the average — and measures the
+            tenth percentile of its frame loudness (the floor, not the average) and measures the
             one window whose floor is highest. A window holding a single cymbal crash over silence
             has a high average and a low floor. A verse played all the way through has both. Scoring
             on the floor picks the verse, and skips intros, fade-ins and outros without being told
@@ -170,7 +170,7 @@ export default function About() {
           <p>
             Generation runs ACE-Step on Hugging Face’s free ZeroGPU tier: no account, no key, no
             budget. A 60-second song comes back in about 16 seconds. Vocals can be asked for in any
-            of {SELECTABLE_LANGUAGES.length} languages — ACE-Step lists {SELECTABLE_LANGUAGES.length + 1}
+            of {SELECTABLE_LANGUAGES.length} languages. ACE-Step lists {SELECTABLE_LANGUAGES.length + 1}
             , but the last is a sentinel meaning “work it out yourself”, which is not a choice worth
             offering a person.
           </p>
@@ -204,7 +204,7 @@ export default function About() {
           <p>
             ffmpeg draws the video. There is no model and no GPU in this step at all, and it renders
             at about 2.1 times realtime, so a minute of song takes something under half a minute to
-            become a video. The cuts land on a beat grid — and where that grid comes from is the
+            become a video. The cuts land on a beat grid, and where that grid comes from is the
             part worth reading in the limits below.
           </p>
         </div>
@@ -270,7 +270,7 @@ export default function About() {
             <dd>
               A synthetic test written at 96 bpm in 3/4 measured 288 bpm. Three times the true
               tempo is a tracker locking onto subdivisions instead of beats, and nothing downstream
-              catches it — the caption, the wheel and the video’s grid all take the number at face
+              catches it: the caption, the wheel and the video’s grid all take the number at face
               value.
             </dd>
           </div>

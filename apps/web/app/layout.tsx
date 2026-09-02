@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'mixZen Art — generate music from the world’s rhythms',
+  title: 'mixZen Art · generate music from the world’s rhythms',
   description:
     'Analyse a rhythm, generate a song that follows it, and render a music video cut to its own beats.',
 };
@@ -37,6 +37,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
           <footer className="foot">
             <span className="data">Rhythm analysis runs on this machine</span>
+            <nav className="foot-links" aria-label="Small print">
+              <a className="data" href="/terms">
+                Terms
+              </a>
+              <a className="data" href="/privacy">
+                Privacy
+              </a>
+            </nav>
             <span className="data">Final-year project · 2026</span>
           </footer>
         </div>

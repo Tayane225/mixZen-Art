@@ -89,7 +89,7 @@ export function readPrice(input: string, currency: string): PriceReading {
   if (parts === null) {
     return {
       ok: false,
-      reason: 'Write the price in digits, with at most one decimal point — 19.99, not £19.99.',
+      reason: 'Write the price in digits, with at most one decimal point: 19.99, not £19.99.',
     };
   }
 

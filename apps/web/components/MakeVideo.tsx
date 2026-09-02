@@ -170,7 +170,7 @@ export function MakeVideo({
       {video === null ? (
         <>
           <p className="video-lead">
-            ffmpeg cuts stills to the beat on this machine — no GPU, and nothing leaves it. A{' '}
+            ffmpeg cuts stills to the beat on this machine: no GPU, and nothing leaves it. A{' '}
             {songSec}-second song takes about {expectedSec} seconds.
           </p>
 
@@ -189,7 +189,7 @@ export function MakeVideo({
           {servedHere ? null : (
             <p className="hint">
               This track is still streaming from the generator that made it, and the renderer only
-              opens audio held on this machine — expect it to refuse. Tracks this app serves itself
+              opens audio held on this machine, so expect it to refuse. Tracks this app serves itself
               render fine.
             </p>
           )}
@@ -224,7 +224,7 @@ export function MakeVideo({
           </a>
 
           <p className="hint">
-            The link opens the file; save it from there. It is a plain link on purpose — a download
+            The link opens the file; save it from there. It is a plain link on purpose: a download
             this page starts for you is blocked in some viewers, and a link to the path is not.
           </p>
         </>

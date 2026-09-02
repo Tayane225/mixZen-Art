@@ -21,7 +21,7 @@ import { readMarket } from './listings.ts';
  */
 
 export const metadata: Metadata = {
-  title: 'Market — mixZen Art',
+  title: 'Market · mixZen Art',
   description: 'Tracks made in the studio, published with the price their maker set.',
 };
 
@@ -46,7 +46,7 @@ export default async function Market() {
         <div className="market-empty" role="status">
           <h2>The market did not load</h2>
           <p>
-            {market.reason} Nothing has been lost — the listings are on disk, and this page shows
+            {market.reason} Nothing has been lost: the listings are on disk, and this page shows
             them as soon as the route answers again.
           </p>
         </div>

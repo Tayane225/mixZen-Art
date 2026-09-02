@@ -216,8 +216,8 @@ async function refusal(response: Response, base: string): Promise<AnalysisUnavai
     return new AnalysisUnavailable(
       'busy',
       wait > 0
-        ? `the analyser is working on another file — try again in about ${Math.ceil(wait)}s`
-        : 'the analyser is working on another file — try again shortly',
+        ? `the analyser is working on another file; try again in about ${Math.ceil(wait)}s`
+        : 'the analyser is working on another file; try again shortly',
     );
   }
 
@@ -233,7 +233,7 @@ async function refusal(response: Response, base: string): Promise<AnalysisUnavai
     return new AnalysisUnavailable(
       'warming',
       remaining > 0
-        ? `the analyser is still loading its models — about ${remaining}s to go`
+        ? `the analyser is still loading its models, about ${remaining}s to go`
         : 'the analyser is still loading its models',
     );
   }

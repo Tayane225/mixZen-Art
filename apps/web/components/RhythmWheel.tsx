@@ -218,7 +218,7 @@ export function RhythmWheel({
         aria-label={
           measured.length > 0
             ? `Groove fingerprint: ${measured.join(', ')}`
-            : 'Groove fingerprint — nothing measured yet'
+            : 'Groove fingerprint: nothing measured yet'
         }
       >
         <circle cx={CENTRE} cy={CENTRE} r={OUTER + 12} fill="none" stroke="var(--indigo-800)" />

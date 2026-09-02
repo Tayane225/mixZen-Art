@@ -147,7 +147,7 @@ function detail(status: ServiceStatus | null): string {
       return `${sentence(status.detail ?? 'The analyser did not say why')} It will not recover on its own; restart the service.`;
 
     case 'down':
-      return `${sentence(status.detail ?? 'Nothing answered')} Start the rhythm service — this line changes on its own when it does.`;
+      return `${sentence(status.detail ?? 'Nothing answered')} Start the rhythm service. This line changes on its own when it does.`;
   }
 }
 

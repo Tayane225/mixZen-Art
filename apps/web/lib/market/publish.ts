@@ -334,7 +334,7 @@ function readPrice(value: unknown): number | null {
     // Rounding here would quietly change what the maker asked for, and the
     // whole reason prices are stored in minor units is to never do that.
     throw new PublishRejected(
-      `Prices are in whole pence or cents, so ${value} is not one — £4.50 is 450.`,
+      `Prices are in whole pence or cents, so ${value} is not one: £4.50 is 450.`,
     );
   }
   if (!Number.isSafeInteger(value)) {

@@ -177,7 +177,7 @@ export function gridPlan(grid: Grid): string {
   const bpm = Math.round(grid.tempoBpm);
 
   if (grid.source === 'family') {
-    return `Nothing was measured, so the cuts follow ${grid.familyName ?? 'the family'}’s typical ${bpm} bpm in ${bars} — the same figures the caption carried.`;
+    return `Nothing was measured, so the cuts follow ${grid.familyName ?? 'the family'}’s typical ${bpm} bpm in ${bars}, the same figures the caption carried.`;
   }
 
   return grid.barsMeasured

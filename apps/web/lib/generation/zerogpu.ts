@@ -94,7 +94,7 @@ export function parseCompletion(stream: string, spaceUrl: string = DEFAULT_SPACE
       const detail = payload.trim();
       throw new Error(
         detail === '' || detail === 'null'
-          ? 'the Space refused the job without giving a reason, which usually means the free GPU quota is spent — a HuggingFace token raises it'
+          ? 'the Space refused the job without giving a reason, which usually means the free GPU quota is spent; a HuggingFace token raises it'
           : `space reported an error: ${detail.slice(0, 200)}`,
       );
     }

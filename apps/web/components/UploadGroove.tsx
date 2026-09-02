@@ -95,14 +95,14 @@ function minutesAndSeconds(seconds: number): string {
 
 function hintFor(busy: boolean, checking: boolean, analyser: AnalyserStatus | null): string {
   if (checking) return 'Reading how long that file is.';
-  if (busy) return 'Measuring. One recording at a time — this machine has one analysis worker.';
+  if (busy) return 'Measuring. One recording at a time: this machine has one analysis worker.';
 
   if (analyser?.state === 'warming') {
     const elapsed = analyser.warmupElapsedSec;
     const expected = analyser.warmupExpectedSec;
     const figures =
       elapsed !== undefined && expected !== undefined
-        ? ` — ${Math.round(elapsed)}s of about ${Math.round(expected)}s`
+        ? ` (${Math.round(elapsed)}s of about ${Math.round(expected)}s)`
         : '';
     return `The analyser is still loading its models${figures}. A file sent now comes straight back refused; the wait is once per start, not once per file.`;
   }

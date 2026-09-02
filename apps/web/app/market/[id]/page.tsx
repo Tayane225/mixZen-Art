@@ -35,7 +35,7 @@ export async function generateMetadata({
 
   return {
     title:
-      read.state === 'found' ? `${read.listing.title} — mixZen Art` : 'Listing — mixZen Art',
+      read.state === 'found' ? `${read.listing.title} · mixZen Art` : 'Listing · mixZen Art',
   };
 }
 

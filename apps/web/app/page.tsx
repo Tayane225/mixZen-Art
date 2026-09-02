@@ -121,7 +121,7 @@ async function plainAnswer(response: Response): Promise<string> {
     const elapsed = numberField(body, 'warmupElapsedSec');
     const expected = numberField(body, 'warmupExpectedSec');
     return elapsed !== null && expected !== null
-      ? `The analyser is still warming — ${Math.round(elapsed)}s of about ${Math.round(expected)}s — and refused the file. Nothing was measured.`
+      ? `The analyser is still warming (${Math.round(elapsed)}s of about ${Math.round(expected)}s) and refused the file. Nothing was measured.`
       : 'The analyser is still warming and refused the file. Nothing was measured.';
   }
 
@@ -411,7 +411,7 @@ export default function Studio() {
           label: undefined,
           awaiting: 'still measuring',
           drawId: run.id,
-          source: `Measuring ${run.fileName} — ${elapsedSec}s so far.`,
+          source: `Measuring ${run.fileName}, ${elapsedSec}s so far.`,
         }
       : measured !== null
         ? {
@@ -509,7 +509,7 @@ export default function Studio() {
                     {measured.beats === null ? (
                       <span className="hint">
                         {' '}
-                        — the analyser sent no beat grid for this recording, so nothing is marked as
+                        · the analyser sent no beat grid for this recording, so nothing is marked as
                         a pulse.
                       </span>
                     ) : measured.beats.meterMeasured ? (
@@ -517,7 +517,7 @@ export default function Studio() {
                     ) : (
                       <span className="hint">
                         {' '}
-                        — the tracker found no bar lines, so this is the analyser’s default rather
+                        · the tracker found no bar lines, so this is the analyser’s default rather
                         than a reading of your recording. Nothing is marked as a pulse on the wheel.
                       </span>
                     )}
@@ -552,7 +552,7 @@ export default function Studio() {
                   <p>
                     The analyser’s best guess is{' '}
                     <strong>{machineFamily?.displayName ?? measured.profile.label}</strong>, at{' '}
-                    {measured.profile.labelConfidence.toFixed(2)} confidence — under the{' '}
+                    {measured.profile.labelConfidence.toFixed(2)} confidence, under the{' '}
                     {MIN_LABEL_CONFIDENCE.toFixed(2)} a caption needs before it will state a name. So
                     it is measured, and unnamed.
                   </p>
@@ -561,7 +561,7 @@ export default function Studio() {
                     The analyser did not name this groove. Its best guess scored{' '}
                     {measured.profile.labelConfidence.toFixed(2)}, below the floor it will stand
                     behind, so it returned no name at all. The tempo, meter and fingerprint are still
-                    measurements — only the name is missing.
+                    measurements. Only the name is missing.
                   </p>
                 )}
 
@@ -705,7 +705,7 @@ export default function Studio() {
             </p>
 
             <div className="field">
-              <label htmlFor="lyrics">Lyrics — leave empty and they’ll be written for you</label>
+              <label htmlFor="lyrics">Lyrics (leave empty and they’ll be written for you)</label>
               <textarea
                 id="lyrics"
                 value={lyrics}

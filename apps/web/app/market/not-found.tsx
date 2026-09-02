@@ -16,7 +16,7 @@ export default function ListingNotFound() {
         <h2>No listing at this address</h2>
         <p>
           Either nothing was ever published under it, or the market was reset since the link was
-          made — publishing writes a new id every time, and an old one does not come back.
+          made: publishing writes a new id every time, and an old one does not come back.
         </p>
       </div>
     </main>

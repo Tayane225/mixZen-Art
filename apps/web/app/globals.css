@@ -53,22 +53,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* A faint cyclic ground: concentric rings, echoing the rhythm wheel without
-   competing with it. Fixed so it does not scroll, low enough not to read as
-   a pattern until you look for it. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at 22% 38%,
-    color-mix(in oklab, var(--indigo-700) 55%, transparent) 0%,
-    transparent 45%
-  );
-  z-index: 0;
-}
-
 h1,
 h2,
 h3 {
@@ -316,19 +300,47 @@ a {
 
 /* ---- status ---- */
 
+/* The pulse mark. Tone used to ride on a coloured left border, which is the
+   most recognisable machine-generated tell there is, so the same information
+   moved into a single square mark - the visual vocabulary of the wheel's
+   pulse spokes, which is this app's own. Each consumer sets --tone; the
+   quiet default is the hairline indigo. */
+.status,
+.analyser,
+.naming,
+.market-note,
+.video-claim {
+  position: relative;
+  padding-left: 1.15rem;
+}
+
+.status::before,
+.analyser::before,
+.naming::before,
+.market-note::before,
+.video-claim::before,
+.drive[data-source='measured']::before,
+.drive[data-source='named']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.42em;
+  width: 7px;
+  height: 7px;
+  background: var(--tone, var(--indigo-700));
+}
+
 .status {
   margin-top: 1.2rem;
-  border-left: 2px solid var(--indigo-700);
-  padding-left: 0.9rem;
   min-height: 2.6rem;
 }
 
 .status[data-tone='working'] {
-  border-left-color: var(--brass);
+  --tone: var(--brass);
 }
 
 .status[data-tone='error'] {
-  border-left-color: var(--danger);
+  --tone: var(--danger);
 }
 
 .status p {
@@ -396,7 +408,6 @@ a {
 .result-caption p {
   margin-top: 0.6rem;
   padding-left: 0.9rem;
-  border-left: 1px solid var(--indigo-700);
   text-transform: none;
   letter-spacing: 0.02em;
   line-height: 1.6;
@@ -485,8 +496,6 @@ a {
 .analyser {
   display: grid;
   gap: 0.25rem;
-  border-left: 2px solid var(--indigo-700);
-  padding-left: 0.9rem;
 }
 
 .analyser-mark {
@@ -499,7 +508,7 @@ a {
 }
 
 .analyser[data-state='ready'] {
-  border-left-color: var(--teal);
+  --tone: var(--teal);
 }
 
 .analyser[data-state='ready'] .analyser-mark {
@@ -507,7 +516,7 @@ a {
 }
 
 .analyser[data-state='warming'] {
-  border-left-color: var(--brass);
+  --tone: var(--brass);
 }
 
 .analyser[data-state='warming'] .analyser-mark {
@@ -516,7 +525,7 @@ a {
 
 .analyser[data-state='down'],
 .analyser[data-state='failed'] {
-  border-left-color: var(--danger);
+  --tone: var(--danger);
 }
 
 .analyser[data-state='down'] .analyser-mark,
@@ -688,17 +697,15 @@ a {
 }
 
 /* A groove the machine would not name is a result, not a fault: bone, and the
-   same neutral edge as every other reading. Only the naming it stands behind
+   same quiet mark as every other reading. Only the naming it stands behind
    gets the teal it uses for downbeats. */
 .naming {
   display: grid;
   gap: 0.7rem;
-  border-left: 2px solid var(--indigo-700);
-  padding-left: 0.9rem;
 }
 
 .naming[data-outcome='named'] {
-  border-left-color: var(--teal);
+  --tone: var(--teal);
 }
 
 .naming p {
@@ -726,8 +733,9 @@ a {
 
 .drive[data-source='measured'],
 .drive[data-source='named'] {
-  border-left: 2px solid var(--teal);
-  padding-left: 0.8rem;
+  --tone: var(--teal);
+  position: relative;
+  padding-left: 1.15rem;
 }
 
 .link {
@@ -762,11 +770,10 @@ a {
 }
 
 /* The one sentence that says this is a shopfront with no till. It gets the
-   same left-edge treatment as every other statement the app stands behind —
-   loud enough not to be missed, quiet enough not to read as an apology. */
+   same pulse mark as every other statement the app stands behind - loud
+   enough not to be missed, quiet enough not to read as an apology. */
 .market-note {
-  border-left: 2px solid var(--brass);
-  padding-left: 0.9rem;
+  --tone: var(--brass);
   max-width: 56ch;
   font-size: 0.92rem;
   color: color-mix(in oklab, var(--bone) 80%, transparent);
@@ -1086,11 +1093,10 @@ a {
 }
 
 /* Where the projected grid is admitted to. Marked the way this codebase marks
-   everything it stands behind — a rule, in the accent, not a box and not a
-   smaller, greyer footnote. */
+   everything it stands behind - the pulse mark, in the accent, not a box and
+   not a smaller, greyer footnote. */
 .video-claim {
-  border-left: 2px solid var(--brass);
-  padding-left: 0.9rem;
+  --tone: var(--brass);
   max-width: 54ch;
   font-size: 0.88rem;
   line-height: 1.55;
@@ -1118,7 +1124,7 @@ a {
 /* A busy renderer is a wait, not a fault — the distinction the analyser's four
    states are built on. Brass like the working state, never the red. */
 .video .status[data-tone='busy'] {
-  border-left-color: var(--brass-dim);
+  --tone: var(--brass-dim);
 }
 
 /* ---- how it works ---- */
@@ -1352,4 +1358,77 @@ a {
 .about-link:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 3px;
+}
+
+/* ---- terms and privacy ---- */
+
+/* The reading layout of "How it works", cut down: one narrow column, a rule
+   above each section, nothing decorated. These pages exist to be checked
+   against the code, not to reassure, and they should look that plain. */
+.legal {
+  max-width: 44rem;
+  padding-bottom: 2rem;
+}
+
+.legal-head {
+  display: grid;
+  gap: 1.1rem;
+  padding-bottom: 2.4rem;
+}
+
+.legal-lead {
+  max-width: 52ch;
+  font-size: clamp(1.05rem, 0.96rem + 0.45vw, 1.3rem);
+  line-height: 1.5;
+}
+
+.legal-section {
+  border-top: 1px solid var(--indigo-800);
+  padding: 1.9rem 0;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.legal-section h2 {
+  font-size: clamp(1.15rem, 1.05rem + 0.5vw, 1.5rem);
+  max-width: 30ch;
+}
+
+.legal-section p {
+  max-width: 58ch;
+  font-size: clamp(0.98rem, 0.94rem + 0.25vw, 1.12rem);
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--bone) 82%, transparent);
+}
+
+/* Inline links inside the small print keep the browser underline; the accent
+   colour is enough to mark them without adding a second link style. */
+.legal-section a {
+  color: var(--brass);
+  text-underline-offset: 3px;
+}
+
+.legal-section a:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 3px;
+}
+
+/* Footer links sit among the footer's other facts and dress like them: same
+   .data face, quiet until pointed at, the nav's own hover rule. */
+.foot-links {
+  display: flex;
+  gap: 1.2rem;
+}
+
+.foot-links a {
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.foot-links a:hover,
+.foot-links a:focus-visible {
+  color: var(--bone);
+  border-bottom-color: var(--brass);
 }

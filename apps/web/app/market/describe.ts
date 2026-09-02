@@ -16,7 +16,7 @@ import type { Provenance } from '../../lib/generation/types.ts';
  * disclaimer to be softened later — it is the accurate description.
  */
 export const NOT_FOR_SALE =
-  'Nothing here is for sale. There is no checkout and no payment processing — a price is a number the maker set.';
+  'Nothing here is for sale. There is no checkout and no payment processing: a price is a number the maker set.';
 
 /** The same locale as everywhere else, for the reason given in TrackResult. */
 const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });

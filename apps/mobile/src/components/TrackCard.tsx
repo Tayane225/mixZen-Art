@@ -81,7 +81,7 @@ export function TrackCard({ track }: { track: GeneratedTrack }) {
           </>
         ) : (
           <>
-            Generated on {formatDate(track.provenance.generatedAt)}, not just now — the live
+            Generated on {formatDate(track.provenance.generatedAt)}, not just now: the live
             generator did not answer in time, so this is a track made earlier from the same caption.
           </>
         )}

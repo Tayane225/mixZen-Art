@@ -151,7 +151,7 @@ export function PublishTrack({
       <h3>Put it in the market</h3>
       <p className="publish-lead">
         Publishing copies this audio into the app, so the listing keeps playing after the generator
-        that made it goes to sleep. Nothing is for sale — a price is a number you set.
+        that made it goes to sleep. Nothing is for sale: a price is a number you set.
       </p>
 
       <form className="publish-form" onSubmit={publish}>
@@ -181,7 +181,7 @@ export function PublishTrack({
 
         <div className="row">
           <div className="field">
-            <label htmlFor="publish-price">Price — optional</label>
+            <label htmlFor="publish-price">Price (optional)</label>
             {/* Text, not number: the value is read digit by digit into minor
                 units, and a number input would hand over a float and a spinner
                 nobody wants on a price. */}
@@ -214,7 +214,7 @@ export function PublishTrack({
         <p className="hint">
           {digits === 0
             ? `${currency} has no minor unit, so whole numbers only.`
-            : 'Whole units — 19.99 means nineteen ninety-nine, not nineteen hundred.'}{' '}
+            : 'Whole units: 19.99 means nineteen ninety-nine, not nineteen hundred.'}{' '}
           Leave it empty to publish the track unpriced.
           {price.ok && price.minor !== null ? (
             <>
