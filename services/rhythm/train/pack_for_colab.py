@@ -1,9 +1,12 @@
 """Zip exactly what train_on_colab.ipynb needs, and nothing else.
 
 There is no GitHub remote for this project, so the notebook cannot `git clone`
-it. Instead: run this once locally, upload the resulting `mixzen-train.zip` into
-the notebook's first cell, and it has the rhythm package, the training scripts,
-and the taxonomy.
+it. Instead: run this once locally and hand the resulting `mixzen-train.zip` to
+the notebook's setup cell, which has the rhythm package, the training scripts,
+and the taxonomy. How you hand it over depends on where the notebook runs — on
+Kaggle you attach the zip as a Dataset input, on Colab you pick it, on local
+Jupyter you drop it beside the notebook; the setup cell detects which and reads
+it accordingly.
 
     python -m train.pack_for_colab            # writes ./mixzen-train.zip
 
