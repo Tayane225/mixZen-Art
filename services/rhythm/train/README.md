@@ -16,6 +16,26 @@ number from any of this.** A head trained the way this file describes has
 learned what ACE-Step's rendition of a rhythm sounds like, which is not the same
 thing as what the rhythm sounds like.
 
+## The easiest path: the Colab notebook
+
+`train_on_colab.ipynb` does everything below on a free Colab or Kaggle GPU, and
+that is the recommended way to train the head. It exists because the GPU quota
+that generates training audio is spent on the demo laptop but free on Colab.
+
+Two commands and an upload:
+
+1. `python -m train.pack_for_colab` (from `services/rhythm`) writes
+   `mixzen-train.zip` — the code the notebook needs, ~140 KB.
+2. Open `train_on_colab.ipynb` in Colab, set the runtime to GPU, and upload that
+   zip when its first cell asks.
+3. Run the cells. It generates the training set (or takes your own audio),
+   extracts features with this repo's own code, trains the head, checks it will
+   load in the service, and downloads `head.joblib`.
+
+Drop the downloaded `head.joblib` at `services/rhythm/train/head.joblib` and
+restart the analyser. The rest of this file is the same pipeline run by hand on
+the command line, for when you want to do it locally or understand each step.
+
 ## Why the training set is generated
 
 `eval/report.json` is the first evaluation on real music. Zero-shot CLAP named

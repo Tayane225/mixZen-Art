@@ -31,3 +31,6 @@ services/rhythm/eval/corpus/
 services/rhythm/train/corpus/
 services/rhythm/train/*.npz
 services/rhythm/train/*.joblib
+
+# Built by services/rhythm/train/pack_for_colab.py for the Colab notebook.
+mixzen-train.zip
