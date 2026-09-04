@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 
-from rhythm.beats import NoBeatDetectedError, track_beats
+from rhythm.beats import track_beats
 from rhythm.classify import build_features
 from rhythm.decode import decode
 from rhythm.embed import embed_audio
@@ -36,10 +36,11 @@ def build_dataset(root: Path, out: Path) -> int:
         if path.suffix.lower() not in AUDIO_SUFFIXES or not path.is_file():
             continue
         # Compute every feature before appending any, so a clip that fails
-        # partway leaves the parallel lists aligned. A clip with no detectable
-        # beat is unusable, not fatal — skip it and keep building. (Generated
-        # audio occasionally comes out arrhythmic; one bad clip must not throw
-        # away the rest of the corpus.)
+        # partway leaves the parallel lists aligned. Any clip the pipeline cannot
+        # handle is unusable, not fatal — skip it and keep building. (Generated
+        # audio occasionally comes out arrhythmic or otherwise degenerate; one bad
+        # clip must not throw away the rest of the corpus. NoBeatDetectedError is
+        # the common case, but decode/groove/embed can fail on a bad clip too.)
         try:
             audio, sr = decode(path, ANALYSIS_SAMPLE_RATE)
             grid = track_beats(audio, sr)
@@ -47,9 +48,9 @@ def build_dataset(root: Path, out: Path) -> int:
             embedding = embed_audio(audio, sr)
             tempo = estimate_tempo(grid).bpm
             meter = detect_meter(grid)
-        except NoBeatDetectedError as exc:
-            skipped.append((path, str(exc)))
-            print(f"  skipped {path.parent.name}/{path.name}: {exc}")
+        except Exception as exc:  # noqa: BLE001 - batch builder tolerates any single-clip failure
+            skipped.append((path, f"{type(exc).__name__}: {exc}"))
+            print(f"  skipped {path.parent.name}/{path.name}: {type(exc).__name__}: {exc}")
             continue
 
         embeddings.append(embedding)
