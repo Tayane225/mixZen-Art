@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 
-from rhythm.beats import track_beats
+from rhythm.beats import NoBeatDetectedError, track_beats
 from rhythm.classify import build_features
 from rhythm.decode import decode
 from rhythm.embed import embed_audio
@@ -30,21 +30,40 @@ def build_dataset(root: Path, out: Path) -> int:
     syncopations: list[float] = []
     fingerprints: list[npt.NDArray[np.float64]] = []
     labels: list[str] = []
+    skipped: list[tuple[Path, str]] = []
 
     for path in sorted(root.rglob("*")):
         if path.suffix.lower() not in AUDIO_SUFFIXES or not path.is_file():
             continue
-        audio, sr = decode(path, ANALYSIS_SAMPLE_RATE)
-        grid = track_beats(audio, sr)
-        groove = analyze_groove(audio, sr, grid)
+        # Compute every feature before appending any, so a clip that fails
+        # partway leaves the parallel lists aligned. A clip with no detectable
+        # beat is unusable, not fatal — skip it and keep building. (Generated
+        # audio occasionally comes out arrhythmic; one bad clip must not throw
+        # away the rest of the corpus.)
+        try:
+            audio, sr = decode(path, ANALYSIS_SAMPLE_RATE)
+            grid = track_beats(audio, sr)
+            groove = analyze_groove(audio, sr, grid)
+            embedding = embed_audio(audio, sr)
+            tempo = estimate_tempo(grid).bpm
+            meter = detect_meter(grid)
+        except NoBeatDetectedError as exc:
+            skipped.append((path, str(exc)))
+            print(f"  skipped {path.parent.name}/{path.name}: {exc}")
+            continue
 
-        embeddings.append(embed_audio(audio, sr))
-        tempos.append(estimate_tempo(grid).bpm)
-        meters.append(detect_meter(grid))
+        embeddings.append(embedding)
+        tempos.append(tempo)
+        meters.append(meter)
         swings.append(groove.swing_ratio)
         syncopations.append(groove.syncopation_index)
         fingerprints.append(groove.fingerprint)
         labels.append(path.parent.name)
+
+    if skipped:
+        print(f"skipped {len(skipped)} unusable clip(s) with no detectable beat")
+    if not labels:
+        raise ValueError(f"no usable clips under {root}; every clip failed beat detection")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
