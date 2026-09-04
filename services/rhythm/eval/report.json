@@ -1,16 +1,28 @@
 {
   "n": 27,
-  "clipsNamed": 0,
-  "clipsUnnamed": 27,
+  "clipsNamed": 20,
+  "clipsUnnamed": 7,
   "namedAndAgreedWithSourceTag": 0,
-  "namesGiven": [],
+  "namesGiven": [
+    "afrobeat",
+    "baiao",
+    "dabke",
+    "gamelan-kotekan",
+    "gnawa",
+    "highlife",
+    "maqsum",
+    "mbalax",
+    "reggae-one-drop",
+    "soukous"
+  ],
   "tempoScored": 0,
   "tempoAccuracy": null,
   "meterScored": 0,
   "meterAccuracy": null,
   "labelAgreementWithSourceTags": 0.0,
   "labelAgreementIsNotAccuracy": "Macro-F1 against the source's own genre tags, which are unverified. This is not the classifier gate in eval/README.md; that needs slugs someone has listened to and confirmed.",
-  "generatedOn": "2026-09-02",
+  "generatedOn": "2026-09-04",
+  "namingPath": "trained head",
   "clipsInManifest": 29,
   "clipsMeasured": 27,
   "clipsRefused": [
@@ -22,7 +34,7 @@
     {
       "path": "mbalax/RicoTanKasihitusabardanmurahhati.mp3",
       "slug": "mbalax",
-      "reason": "could not decode audio: Error opening <_io.BytesIO object at 0x0000024088831440>: Format not recognised."
+      "reason": "could not decode audio: Error opening <_io.BytesIO object at 0x000002188F1AE3E0>: Format not recognised."
     }
   ]
 }
