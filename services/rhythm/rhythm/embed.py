@@ -6,8 +6,11 @@ Three upstream traps are handled here, all of them silent failures:
    clip longer than the 10 s window, so the same file embeds differently on
    every call. We slice into fixed windows ourselves and mean-pool, so no
    single call ever exceeds the window.
-2. The processor kwarg is `audio=`, not the `audios=` still shown on the
-   model card. The wrong name is accepted and yields no audio features.
+2. The processor's audio kwarg was renamed across transformers versions:
+   `audio=` on the pinned 4.57.1, `audios=` on others (e.g. what ACE-Step
+   pulls in when generating the training corpus on Kaggle). The wrong name is
+   silently accepted and yields no audio features, so we pick whichever the
+   installed processor actually exposes rather than hard-coding one.
 3. get_audio_features() returns an output object, not a bare tensor, in
    current transformers. Read .pooler_output when present.
 
@@ -32,6 +35,7 @@ import os
 import zipfile
 from collections.abc import Sequence
 from functools import lru_cache
+from inspect import signature
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -120,8 +124,12 @@ def embed_audio(audio: npt.NDArray[np.float32], sr: int) -> npt.NDArray[np.float
     model, processor = load_clap()
     windows, weights = _fixed_windows(audio.astype(np.float32, copy=False))
 
+    # Pick the audio kwarg the installed transformers exposes — `audio` on the
+    # pinned 4.57.1, `audios` elsewhere. Same mel extractor, so identical
+    # embeddings; only the keyword differs. See the module docstring, point 2.
+    audio_kw = "audio" if "audio" in signature(processor.__call__).parameters else "audios"
     inputs = processor(
-        audio=windows,  # NOT audios= — see the module docstring
+        **{audio_kw: windows},
         sampling_rate=CLAP_SAMPLE_RATE,
         return_tensors="pt",
     )
