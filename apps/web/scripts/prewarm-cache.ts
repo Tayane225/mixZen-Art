@@ -37,6 +37,8 @@ const PLAN: Array<{ slug: string; language: string; lyrics: string }> = [
   { slug: 'samba', language: 'pt', lyrics: '[verse]\nO tempo passa devagar\n[chorus]\nVem dançar' },
   { slug: 'cumbia', language: 'es', lyrics: '[verse]\nLa noche se hace larga\n[chorus]\nBaila conmigo' },
   { slug: 'bhangra', language: 'pa', lyrics: '[verse]\nਰਾਤ ਦੀ ਰੌਸ਼ਨੀ\n[chorus]\nਨੱਚ ਲੈ' },
+  { slug: 'coupe-decale', language: 'fr', lyrics: '[verse]\nAbidjan se réveille\n[chorus]\nDanse encore' },
+  { slug: 'reggae-one-drop', language: 'en', lyrics: '[verse]\nSlow light over Kingston\n[chorus]\nHold the line' },
   { slug: 'rachenitsa', language: 'unknown', lyrics: '' },
 ];
 

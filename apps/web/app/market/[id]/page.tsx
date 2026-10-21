@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { MakeVideo } from '../../../components/MakeVideo';
 import { formatPrice } from '../../../components/price.ts';
 import {
   NOT_FOR_SALE,
@@ -123,6 +124,23 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             <p className="data">{listing.caption}</p>
           </details>
         </div>
+
+        {/*
+          A published track is audio this app serves, so the renderer can open
+          it. No measurement survives publishing — only the family slug — so the
+          grid falls back to that family's typical figures, and MakeVideo says
+          so on screen.
+        */}
+        <MakeVideo
+          track={{
+            audioUrl: listing.audioUrl,
+            durationSec: listing.durationSec,
+            provenance: listing.provenance,
+          }}
+          title={listing.title}
+          rhythmSlug={listing.rhythmSlug}
+          rhythm={null}
+        />
       </article>
     </main>
   );

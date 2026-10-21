@@ -65,6 +65,19 @@ PALETTES: dict[str, tuple[str, str, str]] = {
     "dembow":      ("0x0c0a14", "0xf72585", "0x4cc9f0"),
     "second_line": ("0x120e06", "0xffb703", "0xfb8500"),
     "makossa":     ("0x0d1408", "0x80b918", "0xffdd00"),
+    # The taxonomy families below had no palette and rendered neutral. Each one
+    # gets its own rather than borrowing a neighbour's: amapiano is not house
+    # generically, baiao is not samba, teental is not carnatic.
+    "amapiano":    ("0x0d0616", "0x7b2ff7", "0xf7c948"),
+    "bikutsi":     ("0x160807", "0xe4572e", "0xffd23f"),
+    "soukous":     ("0x0a1016", "0x00bbf9", "0xfee440"),
+    "coupe_decale": ("0x06120b", "0xff8500", "0x90e04f"),
+    "mbalax":      ("0x120906", "0xef476f", "0xffca3a"),
+    "maqsum":      ("0x120d04", "0xca6702", "0x94d2bd"),
+    "dabke":       ("0x0f0a12", "0xdc2f02", "0xf4f1de"),
+    "baiao":       ("0x130d02", "0xe09f3e", "0xfff3b0"),
+    "teental":     ("0x0e0a18", "0x5e60ce", "0xffd97d"),
+    "rachenitsa":  ("0x0d0909", "0xc1121f", "0xfdf0d5"),
 }
 DEFAULT_PALETTE = ("0x0a0a12", "0x5b8cff", "0xf5f5f7")
 
@@ -73,6 +86,19 @@ FONT_CANDIDATES = (
     r"C:\Windows\Fonts\arialbd.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+)
+
+# The fonts above cover Latin, Arabic, Cyrillic and more, but none of them
+# covers CJK: a Japanese, Chinese or Korean title drawn in DejaVu comes out as
+# boxes. Those titles are ordinary here — ja, ko, zh and yue are all vocal
+# languages the generator sings in — so CJK titles get a CJK-capable font.
+CJK_FONT_CANDIDATES = (
+    r"C:\Windows\Fonts\msyhbd.ttc",
+    r"C:\Windows\Fonts\msyh.ttc",
+    r"C:\Windows\Fonts\YuGothB.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 )
 
 N_PROCEDURAL_CARDS = 4
@@ -139,7 +165,20 @@ def escape_text(t: str) -> str:
              .replace("'", r"\'").replace("%", r"\%"))
 
 
-def pick_font() -> str | None:
+def _has_cjk(text: str) -> bool:
+    """Whether `text` holds CJK or kana characters the default fonts cannot draw."""
+    return any(
+        "\u4e00" <= ch <= "\u9fff"      # CJK Unified Ideographs
+        or "\u3400" <= ch <= "\u4dbf"   # CJK Extension A
+        or "\u3040" <= ch <= "\u30ff"   # hiragana + katakana
+        or "\uac00" <= ch <= "\ud7af"   # hangul syllables
+        for ch in text
+    )
+
+
+def pick_font(title: str | None = None) -> str | None:
+    if title and _has_cjk(title):
+        return next((f for f in CJK_FONT_CANDIDATES if Path(f).exists()), None)
     return next((f for f in FONT_CANDIDATES if Path(f).exists()), None)
 
 
@@ -326,7 +365,7 @@ def main() -> int:
     cards = list(args.images) or make_cards(ffmpeg, tmp, grid, w, h)
 
     inputs, graph, amap = build_graph(
-        grid, cards, w, h, args.fps, cmds, args.title, pick_font())
+        grid, cards, w, h, args.fps, cmds, args.title, pick_font(args.title))
 
     print(f"[mixzen] {grid.duration:.1f}s audio | {len(grid.beats)} beats "
           f"({n_flash} flashes) | {len(grid.downbeats)} downbeats | "

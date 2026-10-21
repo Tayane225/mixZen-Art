@@ -57,7 +57,20 @@ export interface PublishRequest {
   provenance: Provenance;
 }
 
-export const CURRENCIES = ['GBP', 'EUR', 'USD', 'XAF', 'NGN', 'ZAR'] as const;
+/**
+ * ISO 4217 codes the market accepts. One per region the taxonomy covers and
+ * per vocal language with a distinct currency — West/Central Africa (XAF for
+ * Cameroon, XOF for Senegal and Côte d'Ivoire, NGN, GHS), Southern Africa
+ * (ZAR), the Caribbean and Latin America (JMD, USD, BRL), North Africa (MAD,
+ * EUR), South Asia (INR) and East Asia (JPY, KRW, CNY) — plus the GBP/EUR/USD
+ * the demo runs on. A bhangra track priced in INR or a samba one in BRL is
+ * ordinary here, so refusing those codes would be the market not working in
+ * the languages the studio sings in.
+ */
+export const CURRENCIES = [
+  'GBP', 'EUR', 'USD', 'XAF', 'XOF', 'NGN', 'GHS', 'ZAR',
+  'MAD', 'BRL', 'JMD', 'INR', 'JPY', 'KRW', 'CNY',
+] as const;
 export const DEFAULT_CURRENCY = 'GBP';
 
 /** Above this a listing is almost certainly a typo, not a price. */
