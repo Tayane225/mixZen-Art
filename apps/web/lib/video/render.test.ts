@@ -306,10 +306,25 @@ describe('renderVideo', () => {
 
   it('writes a label the title card can read, for a family with no palette', async () => {
     // render.py draws label.replace("_", " ").upper(), so the separator alone
-    // decides between COUPE DECALE and COUPE-DECALE. No palette is claimed.
-    expect((await profileOf({ label: 'coupe-decale' })).label).toBe('coupe_decale');
+    // decides between BAIAO and BAIAO-with-a-hyphen. Families with their own
+    // palette are mapped above; the rest keep a readable card.
     expect((await profileOf({ label: 'baiao' })).label).toBe('baiao');
     expect((await profileOf({ label: null })).label).toBeNull();
+  });
+
+  it('resolves aliases before picking the palette, so ragae renders as reggae', async () => {
+    expect((await profileOf({ label: 'Ragae' })).label).toBe('reggae');
+    expect((await profileOf({ label: 'coupe decale' })).label).toBe('coupe_decale');
+    expect((await profileOf({ label: 'coupé-décalé' })).label).toBe('coupe_decale');
+  });
+
+  it('folds the tempo against the resolved family, not the generic range', async () => {
+    // 125 bpm against reggae one-drop (60-95) is an octave error, not a tempo:
+    // the grid is built from 62.5, the figure the caption carried for this song.
+    const profile = await profileOf({ label: 'ragae', tempoBpm: 125, durationSec: 24 });
+
+    expect(profile.label).toBe('reggae');
+    expect(profile.tempoBpm).toBeCloseTo(62.5, 6);
   });
 
   it('refuses a path that climbs out of public/, before starting anything', async () => {

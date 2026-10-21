@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { resolveFamily } from '@repo/core/taxonomy.ts';
 import { ACE_STEP_VOCAL_LANGUAGES } from '@repo/core/languages.ts';
-import { captionFrom } from '@repo/core/caption.ts';
-import { usableTempo } from '@repo/core/tempo.ts';
+import { captionFrom, MIN_LABEL_CONFIDENCE } from '@repo/core/caption.ts';
+import { resolveTempoOctave, usableTempo } from '@repo/core/tempo.ts';
 import { RhythmProfile } from '@repo/core/schemas.ts';
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
@@ -183,7 +183,7 @@ export async function POST(request: Request) {
   }
 
   const slug = text(body.rhythm, 64);
-  const family = SEED_TAXONOMY.find((entry) => entry.slug === slug) ?? null;
+  const family = resolveFamily(slug);
 
   // A measured profile is a complete brief on its own: it carries a tempo, a
   // meter and possibly a name. Requiring a family alongside it would refuse the
@@ -213,9 +213,29 @@ export async function POST(request: Request) {
   // A measurement outranks the menu. If the user uploaded a groove, its real
   // tempo and meter are what the generator should follow — the family's typical
   // range is a stand-in for exactly the case where we have no measurement.
-  const named = measured?.label
-    ? (SEED_TAXONOMY.find((entry) => entry.slug === measured.label) ?? null)
-    : null;
+  //
+  // A measured label is only as good as the classifier said: below the
+  // caption's confidence floor it is a guess, not a name. The caption already
+  // drops such guesses, but the tempo range and the cache key below used to
+  // trust them anyway — which is how one groove came back wearing another's
+  // clothes (coupé-décalé briefed as reggae and vice versa, and the same for
+  // every other pair the synthetic-trained head confuses).
+  const confidentLabel =
+    measured?.label && measured.labelConfidence >= MIN_LABEL_CONFIDENCE
+      ? measured.label
+      : null;
+  let named = confidentLabel ? resolveFamily(confidentLabel) : null;
+  // Tempo consistency: a name and a tempo that disagree even after octave
+  // resolution means the naming is wrong. Drop the name rather than brief the
+  // generator for the wrong family — coupé-décalé lives at 110-140 bpm and
+  // reggae one-drop at 60-95, so a swap cannot survive this check.
+  if (named && measured) {
+    const [low, high] = named.typicalTempoRange;
+    const folded = resolveTempoOctave(measured.tempoBpm, Math.sqrt(low * high));
+    const rawInside = measured.tempoBpm >= low && measured.tempoBpm <= high;
+    const foldedInside = folded >= low && folded <= high;
+    if (!rawInside && !foldedInside) named = null;
+  }
   const describing = named ?? family;
 
   const [low, high] = describing?.typicalTempoRange ?? [0, 0];

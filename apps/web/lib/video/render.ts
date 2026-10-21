@@ -8,7 +8,7 @@ import type { Readable } from 'node:stream';
 import { MAX_DURATION_SEC } from '@repo/core/constants.ts';
 import { projectBeatGrid, type ProjectedGrid } from '@repo/core/beatgrid.ts';
 import { feltPulsesPerBar, meterFromPulses } from '@repo/core/meter.ts';
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { resolveFamily } from '@repo/core/taxonomy.ts';
 import { usableTempo } from '@repo/core/tempo.ts';
 
 import {
@@ -230,7 +230,10 @@ function prepare(request: VideoRequest, options: RenderOptions): Job {
  * the reading it fires on was not a bar anyone could trust either.
  */
 function feltGrid(request: VideoRequest): { tempoBpm: number; pulsesPerBar: number } {
-  const family = SEED_TAXONOMY.find((entry) => entry.slug === request.label) ?? null;
+  // resolveFamily so aliases (`ragae`, `coupe decale`) get the family's real
+  // tempo range instead of the generic one — otherwise the grid and the palette
+  // both fall through to neutral for a name we actually know.
+  const family = resolveFamily(request.label);
   const range = family?.typicalTempoRange ?? null;
   const meter = meterFromPulses(request.pulsesPerBar);
 
@@ -265,11 +268,15 @@ function feltGrid(request: VideoRequest): { tempoBpm: number; pulsesPerBar: numb
  * every family without claiming a palette for any family that has none.
  */
 function rendererLabel(label: string | null): string | null {
-  const slug = (label ?? '').trim().toLowerCase();
+  const raw = (label ?? '').trim();
+  if (raw === '') return null;
 
   // render.py reads "" and null identically; null is the one that says nothing
   // was named rather than that something empty was.
-  if (slug === '') return null;
+  //
+  // Aliases resolve first, so `Ragae` reaches the reggae palette instead of
+  // rendering neutral for a family the taxonomy knows.
+  const slug = resolveFamily(raw)?.slug ?? raw.toLowerCase();
 
   return PALETTE_LABELS[slug] ?? slug.replace(/-/g, '_');
 }

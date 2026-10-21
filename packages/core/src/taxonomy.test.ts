@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SEED_TAXONOMY } from '#taxonomy.ts';
+import { SEED_TAXONOMY, resolveFamily } from '#taxonomy.ts';
 import { TaxonomyEntry } from '#schemas.ts';
 
 describe('SEED_TAXONOMY', () => {
@@ -34,5 +34,36 @@ describe('SEED_TAXONOMY', () => {
   it('spans more than one meter, so the classifier is not trained on 4/4 alone', () => {
     const meters = new Set(SEED_TAXONOMY.map((t) => t.typicalMeter));
     expect(meters.size).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('resolveFamily', () => {
+  it('resolves exact slugs and display names', () => {
+    expect(resolveFamily('coupe-decale')?.slug).toBe('coupe-decale');
+    expect(resolveFamily('Coupé-décalé')?.slug).toBe('coupe-decale');
+    expect(resolveFamily('reggae-one-drop')?.slug).toBe('reggae-one-drop');
+  });
+
+  it('resolves the ragae misspelling to reggae one-drop, not coupé-décalé', () => {
+    for (const spelling of ['ragae', 'ragga', 'reggae', 'Reggae']) {
+      expect(resolveFamily(spelling)?.slug).toBe('reggae-one-drop');
+    }
+  });
+
+  it('resolves coupé-décalé spellings without accents or with spaces', () => {
+    for (const spelling of ['coupe decale', 'coupe_decale', 'coupedecale', 'coupe-decale']) {
+      expect(resolveFamily(spelling)?.slug).toBe('coupe-decale');
+    }
+  });
+
+  it('never confuses the two families with each other', () => {
+    expect(resolveFamily('ragae')?.slug).not.toBe('coupe-decale');
+    expect(resolveFamily('coupe decale')?.slug).not.toBe('reggae-one-drop');
+  });
+
+  it('returns null for blank or unknown names rather than guessing', () => {
+    expect(resolveFamily(null)).toBeNull();
+    expect(resolveFamily('')).toBeNull();
+    expect(resolveFamily('not-a-rhythm')).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MIN_LABEL_CONFIDENCE } from '@repo/core/caption.ts';
 import { SELECTABLE_LANGUAGES, languageName } from '@repo/core/languages.ts';
 import type { RhythmProfile, TaxonomyEntry } from '@repo/core/schemas.ts';
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { SEED_TAXONOMY, resolveFamily } from '@repo/core/taxonomy.ts';
 
 import { AnalyserStatus, useAnalyserStatus } from '../components/AnalyserStatus';
 import { RhythmWheel } from '../components/RhythmWheel';
@@ -77,11 +77,9 @@ const SWEEP_FRAME_MS = 33;
 
 function familyFor(name: string | null): TaxonomyEntry | null {
   if (name === null || name.trim() === '') return null;
-  const key = name.trim().toLowerCase();
-  return (
-    SEED_TAXONOMY.find((entry) => entry.slug === key || entry.displayName.toLowerCase() === key) ??
-    null
-  );
+  // resolveFamily handles slugs, display names, accents and aliases
+  // (`ragae` → reggae-one-drop, `coupe decale` → coupe-decale).
+  return resolveFamily(name);
 }
 
 function clock(seconds: number): string {

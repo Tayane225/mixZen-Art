@@ -1,4 +1,4 @@
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { resolveFamily } from '@repo/core/taxonomy.ts';
 
 import type { Provenance } from '../../lib/generation/types.ts';
 
@@ -36,8 +36,7 @@ export function formatDate(iso: string): string {
 export function rhythmLine(slug: string | null): string {
   if (slug === null || slug.trim() === '') return 'Unnamed groove';
 
-  const key = slug.trim().toLowerCase();
-  return SEED_TAXONOMY.find((entry) => entry.slug === key)?.displayName ?? slug;
+  return resolveFamily(slug)?.displayName ?? slug;
 }
 
 export function provenanceBadge(provenance: Provenance): string {

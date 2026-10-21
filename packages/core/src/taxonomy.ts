@@ -192,3 +192,65 @@ export const SEED_TAXONOMY: readonly TaxonomyEntry[] = [
     typicalTempoRange: [130, 185],
   },
 ];
+
+/**
+ * Find a taxonomy entry from a user-typed or wire-format name.
+ *
+ * Exact slugs keep working, and so do display names — plus the spellings
+ * people actually type: accents dropped (`coupe decale`), separators mixed
+ * (`coupe_decale`), a bare genre word (`reggae`, `ragga`, `ragae`), and the
+ * French name with its accents (`coupé-décalé`). Without this, `ragae`
+ * matches nothing and the request falls through to an unnamed tempo-only
+ * caption, which is how one dance groove comes back wearing another's clothes.
+ */
+const FAMILY_ALIASES: Readonly<Record<string, string>> = {
+  // reggae-one-drop: the bare genre word and its common misspellings.
+  reggae: 'reggae-one-drop',
+  'reggae-one-drop': 'reggae-one-drop',
+  'reggae one-drop': 'reggae-one-drop',
+  'reggae one drop': 'reggae-one-drop',
+  ragga: 'reggae-one-drop',
+  ragae: 'reggae-one-drop',
+  raggae: 'reggae-one-drop',
+  // coupe-decale: accents, spaces, underscores, missing hyphen.
+  'coupe-decale': 'coupe-decale',
+  'coupe decale': 'coupe-decale',
+  coupe: 'coupe-decale',
+  coupedecale: 'coupe-decale',
+  coupe_decale: 'coupe-decale',
+};
+
+function slugifyName(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[_\s]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export function resolveFamily(name: string | null | undefined): TaxonomyEntry | null {
+  if (typeof name !== 'string' || name.trim() === '') return null;
+  const key = name.trim().toLowerCase();
+  const slugified = slugifyName(name);
+
+  const direct =
+    SEED_TAXONOMY.find((entry) => entry.slug === key) ??
+    SEED_TAXONOMY.find((entry) => entry.displayName.toLowerCase() === key) ??
+    null;
+  if (direct) return direct;
+
+  const aliasSlug = FAMILY_ALIASES[key] ?? FAMILY_ALIASES[slugified];
+  if (aliasSlug) {
+    return SEED_TAXONOMY.find((entry) => entry.slug === aliasSlug) ?? null;
+  }
+
+  return (
+    SEED_TAXONOMY.find((entry) => slugifyName(entry.slug) === slugified) ??
+    SEED_TAXONOMY.find((entry) => slugifyName(entry.displayName) === slugified) ??
+    null
+  );
+}

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import type { TaxonomyEntry } from '@repo/core/schemas.ts';
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { resolveFamily } from '@repo/core/taxonomy.ts';
 
 import type { GeneratedTrack } from '../lib/generation/types.ts';
 import type { RenderedVideo, VideoRequest } from '../lib/video/types.ts';
@@ -42,7 +42,7 @@ const TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: 
 
 function familyFor(slug: string | null): TaxonomyEntry | null {
   if (slug === null || slug.trim() === '') return null;
-  return SEED_TAXONOMY.find((entry) => entry.slug === slug.trim()) ?? null;
+  return resolveFamily(slug);
 }
 
 /**
