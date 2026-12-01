@@ -1,3 +1,4 @@
+import { authorizationHeader, fetchWithRetry, silentRefusal } from './transport.ts';
 import type { GeneratedTrack, GenerationRequest, MusicBackend } from './types.ts';
 
 /**
@@ -6,14 +7,17 @@ import type { GeneratedTrack, GenerationRequest, MusicBackend } from './types.ts
  *
  * Every constant here was read off `GET /gradio_api/info` and confirmed with a
  * live call on 2026-09-01: a 60-second song with vocals came back in 16
- * seconds, anonymously, with no token. A token is still honoured when present
- * because it raises the free quota, but it is not required to generate.
+ * seconds, anonymously, with no token. Anonymous jobs are charged to whoever
+ * owns the Space, though, and that allowance runs out — so a token is now the
+ * difference between answering and being refused, and the header it travels in
+ * is documented in transport.ts.
  *
  * The protocol is two requests. POST the arguments and get an event id; GET
  * that id and read a server-sent event stream until `complete`.
  */
 
-export const DEFAULT_SPACE = 'https://ace-step-ace-step.hf.space';
+// The Space moved when its owners renamed the org (ACE-Step -> ACE-Music, by Nov 2026); the old address 404s.
+export const DEFAULT_SPACE = 'https://ace-music-ace-step.hf.space';
 const ENDPOINT = '/gradio_api/call/__call__';
 
 /**
@@ -78,7 +82,11 @@ export interface Completion {
  * likely to break when the Space is updated, and a parser that can be tested
  * against a captured stream is one that can be fixed without burning quota.
  */
-export function parseCompletion(stream: string, spaceUrl: string = DEFAULT_SPACE): Completion {
+export function parseCompletion(
+  stream: string,
+  spaceUrl: string = DEFAULT_SPACE,
+  authenticated = false,
+): Completion {
   const events = stream.split(/\n\n+/);
 
   for (const block of events) {
@@ -87,14 +95,12 @@ export function parseCompletion(stream: string, spaceUrl: string = DEFAULT_SPACE
     if (!payload) continue;
 
     if (name === 'error') {
-      // The Space answers HTTP 200 with `data: null` when the free ZeroGPU
-      // allowance runs out — no code, no message. Since that is by far the most
-      // common cause, name it, but as the likely reason rather than a fact we
-      // were actually told.
+      // The Space answers HTTP 200 with `data: null` when it will not run the
+      // job; the likely reasons and the different advice are in silentRefusal.
       const detail = payload.trim();
       throw new Error(
         detail === '' || detail === 'null'
-          ? 'the Space refused the job without giving a reason, which usually means the free GPU quota is spent; a HuggingFace token raises it'
+          ? silentRefusal(authenticated)
           : `space reported an error: ${detail.slice(0, 200)}`,
       );
     }
@@ -122,19 +128,24 @@ export function createZeroGpuBackend(options: ZeroGpuOptions = {}): MusicBackend
   const token = options.token;
   const inferSteps = options.inferSteps ?? DEFAULT_INFER_STEPS;
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...authorizationHeader(token),
+  };
 
   return {
     name: 'zerogpu',
 
     async generate(request: GenerationRequest, signal: AbortSignal): Promise<GeneratedTrack> {
-      const queued = await fetch(`${spaceUrl}${ENDPOINT}`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ data: buildPayload(request, inferSteps) }),
+      const queued = await fetchWithRetry(
+        `${spaceUrl}${ENDPOINT}`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ data: buildPayload(request, inferSteps) }),
+        },
         signal,
-      });
+      );
       if (!queued.ok) {
         throw new Error(`space refused the job: ${queued.status} ${queued.statusText}`);
       }
@@ -142,12 +153,12 @@ export function createZeroGpuBackend(options: ZeroGpuOptions = {}): MusicBackend
       const { event_id: eventId } = (await queued.json()) as { event_id?: string };
       if (!eventId) throw new Error('space accepted the job but returned no event id');
 
-      const stream = await fetch(`${spaceUrl}${ENDPOINT}/${eventId}`, { headers, signal });
+      const stream = await fetchWithRetry(`${spaceUrl}${ENDPOINT}/${eventId}`, { headers }, signal);
       if (!stream.ok) {
         throw new Error(`could not read the result stream: ${stream.status}`);
       }
 
-      const { audioUrl, seed } = parseCompletion(await stream.text(), spaceUrl);
+      const { audioUrl, seed } = parseCompletion(await stream.text(), spaceUrl, Boolean(token));
 
       return {
         audioUrl,

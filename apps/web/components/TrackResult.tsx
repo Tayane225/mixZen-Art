@@ -1,10 +1,15 @@
+'use client';
+
+import { useState } from 'react';
+
 import type { GeneratedTrack } from '../lib/generation/types';
-import { MakeVideo } from './MakeVideo';
-import { PublishTrack } from './PublishTrack';
-import type { MeasuredRhythm } from './video.ts';
+import type { JobView } from '../lib/video/jobs/view';
+import { CreateMusicVideo } from './CreateMusicVideo';
+import { PublishToMarketplace } from './PublishToMarketplace';
 
 /**
- * The finished track, and where it came from.
+ * The finished track, where it came from, and the two things to do next:
+ * make a music video of it, or publish it to the marketplace.
  *
  * The provenance line is not a disclaimer bolted on afterwards — it is the
  * point. A demonstration that quietly serves a pre-generated track has stopped
@@ -28,27 +33,22 @@ export function TrackResult({
   track,
   rhythmSlug = null,
   title = '',
-  rhythm = null,
 }: {
   track: GeneratedTrack;
-  /** Which family drove generation, passed on to the listing. See PublishTrack. */
+  /** Which style drove generation, offered to the listing. */
   rhythmSlug?: string | null;
-  /** The title typed in the studio. The video draws it on its first card. */
+  /** The title typed in the studio: the listing's default title. */
   title?: string;
-  /**
-   * The measurement that drove generation, where there was one. The video's
-   * beat grid is projected from it; without it the grid falls back to the
-   * family's typical figures, and MakeVideo says which of the two it used.
-   */
-  rhythm?: MeasuredRhythm | null;
 }) {
   const { provenance } = track;
   const live = provenance.layer === 'live';
+  const [videoJob, setVideoJob] = useState<JobView | null>(null);
 
   return (
     <article className="result" data-layer={provenance.layer}>
       <header className="result-head">
         <span className="result-badge data">{live ? 'Generated now' : 'From the library'}</span>
+        {title.trim() !== '' ? <h2 className="result-title">{title.trim()}</h2> : null}
         <p className="result-origin">
           {live ? (
             <>
@@ -75,24 +75,34 @@ export function TrackResult({
         Your browser cannot play audio.
       </audio>
 
+      <dl className="result-meta">
+        <div>
+          <dt>Length</dt>
+          <dd>{Math.round(track.durationSec)}s</dd>
+        </div>
+        <div>
+          <dt>Kept by this app</dt>
+          <dd>{track.audioStored ? 'yes' : 'no — still served by the generator'}</dd>
+        </div>
+      </dl>
+
       <details className="result-caption">
         <summary>What the model was told</summary>
         <p className="data">{provenance.caption}</p>
       </details>
 
-      {/* Both keyed on the audio so a newly generated track gets an empty form
-          rather than the last one's title and price still sitting in it — and,
-          for the video, so the last track's render is not left playing under
-          this one's provenance. */}
-      <MakeVideo
-        key={`video:${track.audioUrl}`}
-        track={track}
-        title={title}
-        rhythmSlug={rhythmSlug}
-        rhythm={rhythm}
-      />
-
-      <PublishTrack key={track.audioUrl} track={track} rhythmSlug={rhythmSlug} />
+      {/* Keyed on the song so a newly generated track starts with fresh
+          panels rather than the last one's video or half-filled form. */}
+      <div className="result-actions">
+        <CreateMusicVideo key={`video:${track.songId ?? track.audioUrl}`} track={track} onJob={setVideoJob} />
+        <PublishToMarketplace
+          key={`publish:${track.songId ?? track.audioUrl}`}
+          track={track}
+          title={title}
+          rhythmSlug={rhythmSlug}
+          videoJob={videoJob}
+        />
+      </div>
     </article>
   );
 }

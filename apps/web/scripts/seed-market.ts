@@ -61,6 +61,9 @@ const IDENTITIES = new Map<string, Identity>([
   ['coupe-decale:fr', { title: 'Abidjan, Deux Heures du Matin', seller: 'Konan Bah', priceMinor: 2000, currency: 'XOF' }],
   ['reggae-one-drop:en', { title: 'Kingston, After the Rain', seller: 'Marlon Grant', priceMinor: 1500, currency: 'USD' }],
   ['rachenitsa:unknown', { title: 'Seven Eight, No Hurry', seller: 'Ivo Petrov', priceMinor: 450, currency: 'GBP' }],
+  ['hip-hop:en', { title: 'Wet Asphalt', seller: 'Avery Cole', priceMinor: 1800, currency: 'USD' }],
+  ['rnb:en', { title: 'Almost Morning', seller: 'Nia Bennett', priceMinor: 1600, currency: 'GBP' }],
+  ['afrobeats:en', { title: 'Crowded Street', seller: 'Kofi Mensah', priceMinor: 1200, currency: 'GHS' }],
 ]);
 
 function identityKey(track: CachedTrack): string {

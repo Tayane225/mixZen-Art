@@ -69,6 +69,33 @@
       "generatedAt": "2026-09-02T06:32:20.053Z",
       "model": "ACE-Step",
       "seed": 4227243668
+    },
+    {
+      "audioUrl": "/cache/hip-hop-en.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "hip-hop",
+      "language": "en",
+      "caption": "hip-hop / rap, Rap production with a heavy kick and backbeat snare, sparse syncopated hi-hats, sampled horn or piano loops and a prominent low bass line, 85 bpm, English vocals",
+      "generatedAt": "2026-12-01T16:12:59.914Z",
+      "model": "ACE-Step"
+    },
+    {
+      "audioUrl": "/cache/rnb-en.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "rnb",
+      "language": "en",
+      "caption": "r&b, Contemporary rhythm-and-blues with a slow syncopated kick, finger-snap or rimshot backbeat, warm electric piano, smooth bass and layered close-harmony vocals, 80 bpm, English vocals",
+      "generatedAt": "2026-12-01T16:13:09.754Z",
+      "model": "ACE-Step"
+    },
+    {
+      "audioUrl": "/cache/afrobeats-en.mp3",
+      "durationSec": 60,
+      "rhythmSlug": "afrobeats",
+      "language": "en",
+      "caption": "afrobeats, Modern West African pop groove with a rolling kick and log-drum pattern, light shakers, bright guitar licks and catchy call-and-response vocals, 110 bpm, English vocals",
+      "generatedAt": "2026-12-01T16:13:24.367Z",
+      "model": "ACE-Step"
     }
   ]
 }

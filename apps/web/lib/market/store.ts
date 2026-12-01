@@ -1,12 +1,12 @@
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 
+import { appDbPath, closeDatabase, database, openDatabase } from '../db.ts';
 import type { Provenance } from '../generation/types.ts';
-import type { Listing } from './types.ts';
+import type { Listing, VideoProvenance } from './types.ts';
 
 /**
- * Where listings live: one SQLite file, through node:sqlite.
+ * Where listings live: the app's SQLite database (lib/db.ts), through
+ * node:sqlite.
  *
  * Real SQL with nothing to install, which is what this project needs — the
  * machine that runs the demonstration is not one anybody prepared. Importing
@@ -17,81 +17,35 @@ import type { Listing } from './types.ts';
  * the write lock so this file does not have to.
  */
 
-const SCHEMA = `
-  CREATE TABLE IF NOT EXISTS listings (
-    id            TEXT PRIMARY KEY,
-    title         TEXT NOT NULL,
-    seller        TEXT NOT NULL,
-    price_minor   INTEGER,
-    currency      TEXT NOT NULL,
-    audio_url     TEXT NOT NULL,
-    duration_sec  REAL NOT NULL,
-    rhythm_slug   TEXT,
-    caption       TEXT NOT NULL,
-    provenance    TEXT NOT NULL,
-    published_at  TEXT NOT NULL
-  )
-`;
-
 const COLUMNS = `id, title, seller, price_minor, currency, audio_url, duration_sec,
-                 rhythm_slug, caption, provenance, published_at`;
+                 rhythm_slug, caption, provenance, published_at,
+                 description, video_url, video_provenance, song_id`;
 
-/**
- * Read per call rather than captured at import, so a test can point the store
- * at a temporary file without the module having already made up its mind.
- */
+/** Kept for callers and tests that name the market's database. */
 export function marketDbPath(): string {
-  const configured = process.env['MIXZEN_MARKET_DB'];
-
-  // Under the app, not under public/: everything in public/ is served, and the
-  // database holds nothing anyone should be able to download whole.
-  return resolve(process.cwd(), configured ?? 'data/market.db');
+  return appDbPath();
 }
 
-interface OpenStore {
-  readonly db: DatabaseSync;
-  readonly path: string;
-}
-
-let current: OpenStore | null = null;
-
-/**
- * Open the database, creating the schema if this is the first time.
- *
- * Handing back the existing handle when the path is unchanged is the point:
- * Next runs a route handler per request, and a connection opened per request
- * is a file handle nothing ever closes.
- */
-export function openStore(path: string = marketDbPath()): DatabaseSync {
-  if (current) {
-    if (current.path === path) return current.db;
-    // Only a test asks for a second path. The app has exactly one database.
-    closeStore();
-  }
-
-  // The directory is gitignored, so a fresh clone does not have it.
-  mkdirSync(dirname(path), { recursive: true });
-
-  const db = new DatabaseSync(path);
-  db.exec(SCHEMA);
-  current = { db, path };
-
-  return db;
+export function openStore(path: string = appDbPath()): DatabaseSync {
+  return openDatabase(path);
 }
 
 export function closeStore(): void {
-  current?.db.close();
-  current = null;
+  closeDatabase();
 }
 
-/** The open handle, opening the configured database the first time it is asked for. */
-function handle(): DatabaseSync {
-  return current?.db ?? openStore();
+/** What a listing records that the public Listing shape does not show. */
+export interface ListingOwnership {
+  creatorId?: string;
+  rightsConfirmedAt?: string;
 }
 
-export function insertListing(listing: Listing): void {
-  handle()
-    .prepare(`INSERT INTO listings (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+export function insertListing(listing: Listing, ownership: ListingOwnership = {}): void {
+  database()
+    .prepare(
+      `INSERT INTO listings (${COLUMNS}, creator_id, rights_confirmed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
     .run(
       listing.id,
       listing.title,
@@ -104,11 +58,17 @@ export function insertListing(listing: Listing): void {
       listing.caption,
       JSON.stringify(listing.provenance),
       listing.publishedAt,
+      listing.description ?? null,
+      listing.videoUrl ?? null,
+      listing.videoProvenance ? JSON.stringify(listing.videoProvenance) : null,
+      listing.songId ?? null,
+      ownership.creatorId ?? null,
+      ownership.rightsConfirmedAt ?? null,
     );
 }
 
 export function listListings(): Listing[] {
-  const rows = handle()
+  const rows = database()
     .prepare(
       // rowid breaks the tie. Publishing twice inside one millisecond is
       // ordinary while someone is clicking through a demonstration, and two
@@ -121,7 +81,14 @@ export function listListings(): Listing[] {
 }
 
 export function getListing(id: string): Listing | null {
-  const row = handle().prepare(`SELECT ${COLUMNS} FROM listings WHERE id = ?`).get(id);
+  const row = database().prepare(`SELECT ${COLUMNS} FROM listings WHERE id = ?`).get(id);
+
+  return row ? toListing(row) : null;
+}
+
+/** The listing already published from this song, if any — what makes publishing idempotent. */
+export function getListingForSong(songId: string): Listing | null {
+  const row = database().prepare(`SELECT ${COLUMNS} FROM listings WHERE song_id = ?`).get(songId);
 
   return row ? toListing(row) : null;
 }
@@ -135,6 +102,9 @@ export function getListing(id: string): Listing | null {
  * and nothing else, so any placeholder would state where the audio came from
  * on no evidence. That is the one claim this app will not make, so the row is
  * dropped instead and the rest of the page still renders.
+ *
+ * The optional fields are absent rather than null when unset, so a listing
+ * published before they existed reads back exactly as it was stored.
  */
 function toListing(row: Record<string, unknown>): Listing | null {
   const provenance = readProvenance(parseJson(row['provenance']));
@@ -144,7 +114,7 @@ function toListing(row: Record<string, unknown>): Listing | null {
     return null;
   }
 
-  return {
+  const listing: Listing = {
     id: text(row['id']),
     title: text(row['title']),
     seller: text(row['seller']),
@@ -157,6 +127,19 @@ function toListing(row: Record<string, unknown>): Listing | null {
     provenance,
     publishedAt: text(row['published_at']),
   };
+
+  const description = optionalText(row['description']);
+  const videoUrl = optionalText(row['video_url']);
+  const videoProvenance = readVideoProvenance(parseJson(row['video_provenance']));
+  const songId = optionalText(row['song_id']);
+  if (description !== null && description !== '') listing.description = description;
+  if (videoUrl !== null && videoProvenance !== null) {
+    // A video is only ever shown with the sentence that says how it was made.
+    listing.videoUrl = videoUrl;
+    listing.videoProvenance = videoProvenance;
+  }
+  if (songId !== null) listing.songId = songId;
+  return listing;
 }
 
 /**
@@ -189,6 +172,19 @@ export function readProvenance(value: unknown): Provenance | null {
   if (typeof model === 'string') provenance.model = model;
   if (typeof seed === 'number') provenance.seed = seed;
 
+  return provenance;
+}
+
+export function readVideoProvenance(value: unknown): VideoProvenance | null {
+  if (value === null || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const kind = raw['kind'];
+  const provider = raw['provider'];
+  const createdAt = raw['createdAt'];
+  if (kind !== 'ai' && kind !== 'procedural') return null;
+  if (typeof provider !== 'string' || typeof createdAt !== 'string') return null;
+  const provenance: VideoProvenance = { kind, provider, createdAt };
+  if (typeof raw['model'] === 'string') provenance.model = raw['model'];
   return provenance;
 }
 

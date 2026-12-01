@@ -23,14 +23,25 @@ describe('captionFrom', () => {
     expect(captionFrom(unsure)).not.toContain('gnawa');
   });
 
-  it('leads with the user’s own words when they supplied any', () => {
+  it('leads with the selected style, so a free-text prompt cannot replace it', () => {
     const caption = captionFrom(PROFILE, { prompt: 'melancholy, sparse, night drive' });
 
-    expect(caption.startsWith('melancholy, sparse, night drive')).toBe(true);
+    expect(caption.startsWith('amapiano')).toBe(true);
+    expect(caption.indexOf('amapiano')).toBeLessThan(caption.indexOf('melancholy'));
   });
 
   it('falls back to the title when there is no prompt', () => {
     expect(captionFrom(PROFILE, { title: 'Nightfall' })).toContain('Nightfall');
+  });
+
+  it('lets the prompt lead only when no style cleared the confidence floor', () => {
+    const unsure = { ...PROFILE, label: 'gnawa', labelConfidence: 0.06 };
+
+    expect(
+      captionFrom(unsure, { prompt: 'melancholy, sparse, night drive' }).startsWith(
+        'melancholy, sparse, night drive',
+      ),
+    ).toBe(true);
   });
 
   it('states a meter only when it is not the overwhelming default', () => {
@@ -70,9 +81,10 @@ describe('captionFrom with a vocal language', () => {
     expect(captionFrom(PROFILE)).not.toContain('vocals');
   });
 
-  it('keeps the user’s words first and the language last', () => {
+  it('keeps the style first, the mood next and the language last', () => {
     const caption = captionFrom(PROFILE, { prompt: 'warm and slow', language: 'pt' });
 
+    expect(caption.indexOf('amapiano')).toBeLessThan(caption.indexOf('warm and slow'));
     expect(caption.indexOf('warm and slow')).toBeLessThan(caption.indexOf('Portuguese'));
   });
 });

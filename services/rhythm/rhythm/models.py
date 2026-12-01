@@ -36,6 +36,38 @@ class Wire(BaseModel):
 
 Meter = Literal["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8", "16-beat"]
 LabelSource = Literal["classifier", "zero_shot", "user"]
+LabelState = Literal["named", "uncertain", "unknown"]
+ConfidenceKind = Literal["calibrated", "uncalibrated"]
+MeterBasis = Literal["pulse-count", "additive", "compound", "default"]
+
+MAX_LABEL_CANDIDATES = 5
+
+
+class LabelCandidate(Wire):
+    """One ranked family the analyser considered, with its score."""
+
+    slug: str
+    score: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class NamingDetail(Wire):
+    """How the name was decided - or why there is none.
+
+    Mirror of NamingDetail in packages/core/src/schemas.ts. `state` is the
+    honest summary: `named` only when the analyser stands behind the label;
+    `uncertain` carries ranked candidates it will not assert; `unknown` means
+    it has nothing meaningful to suggest. `confidence_kind` says whether the
+    scores are calibrated probabilities; the UI must not present an
+    uncalibrated score as a probability.
+    """
+
+    state: LabelState
+    candidates: list[LabelCandidate] = Field(max_length=MAX_LABEL_CANDIDATES)
+    confidence_kind: ConfidenceKind
+    model: str
+    reason: str
+    explanation: str
+    meter_basis: MeterBasis
 
 
 class RhythmProfile(Wire):
@@ -72,3 +104,6 @@ class RhythmProfile(Wire):
     label: str | None
     label_confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
     label_source: LabelSource
+    # Optional so a profile written before rhythm@1.2.0 still validates. Every
+    # profile this analyser produces now carries it.
+    naming: NamingDetail | None = None

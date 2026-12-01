@@ -1,0 +1,2 @@
+event: complete
+data: ["Finished in 0m 5s", {"path": "/tmp/gradio/5f72c222bd5dbbf1fb86990c3b72008ffc8fc0ec5c37a85344450335f78bdd64/output_20261201170606_0.wav", "url": "https://reubencf-kiku-ace-step.hf.space/gradio_api/file=/tmp/gradio/5f72c222bd5dbbf1fb86990c3b72008ffc8fc0ec5c37a85344450335f78bdd64/output_20261201170606_0.wav", "size": null, "orig_name": "output_20261201170606_0.wav", "mime_type": null, "is_stream": false, "meta": {"_type": "gradio.FileData"}}]

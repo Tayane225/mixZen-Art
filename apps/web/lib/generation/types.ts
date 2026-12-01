@@ -37,10 +37,24 @@ export interface Provenance {
 }
 
 export interface GeneratedTrack {
-  /** Playable URL — remote for live, a local path for cached. */
+  /**
+   * Playable URL. From /api/songs this is the app's own signed copy when the
+   * audio could be kept; otherwise where the generator served it.
+   */
   audioUrl: string;
   durationSec: number;
   provenance: Provenance;
+  /** The studio's record of this song. Set by /api/songs, absent from backends. */
+  songId?: string;
+  /** Where the generator served the audio, kept for provenance. */
+  sourceAudioUrl?: string;
+  /** True when this app holds a copy of the audio (needed for video and publishing). */
+  audioStored?: boolean;
+  /**
+   * Why a library track answered instead of a live one — demo mode, or the
+   * live generator's own refusal. Set by /api/songs; absent for a live track.
+   */
+  libraryReason?: string;
 }
 
 export interface MusicBackend {
@@ -54,10 +68,18 @@ export interface MusicBackend {
 
 export class GenerationUnavailable extends Error {
   readonly attempted: string[];
+  /**
+   * Why each layer refused, in the order tried — "zerogpu: the Space refused
+   * the job…", "cache: nothing cached for trap". Without these the only thing
+   * anyone can see is that nothing answered, which is the one fact that does
+   * not say what to do next.
+   */
+  readonly reasons: string[];
 
-  constructor(message: string, attempted: string[]) {
+  constructor(message: string, attempted: string[], reasons: string[] = []) {
     super(message);
     this.name = 'GenerationUnavailable';
     this.attempted = attempted;
+    this.reasons = reasons;
   }
 }

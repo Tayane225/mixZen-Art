@@ -76,6 +76,83 @@
         "zero_shot",
         "user"
       ]
+    },
+    "naming": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "named",
+                "uncertain",
+                "unknown"
+              ]
+            },
+            "candidates": {
+              "maxItems": 5,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string"
+                  },
+                  "score": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "slug",
+                  "score"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "confidenceKind": {
+              "type": "string",
+              "enum": [
+                "calibrated",
+                "uncalibrated"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "explanation": {
+              "type": "string"
+            },
+            "meterBasis": {
+              "type": "string",
+              "enum": [
+                "pulse-count",
+                "additive",
+                "compound",
+                "default"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "candidates",
+            "confidenceKind",
+            "model",
+            "reason",
+            "explanation",
+            "meterBasis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -5,14 +5,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MIN_LABEL_CONFIDENCE } from '@repo/core/caption.ts';
 import { SELECTABLE_LANGUAGES, languageName } from '@repo/core/languages.ts';
 import type { RhythmProfile, TaxonomyEntry } from '@repo/core/schemas.ts';
-import { SEED_TAXONOMY, resolveFamily } from '@repo/core/taxonomy.ts';
+import {
+  GENRE_PRESETS,
+  SEED_TAXONOMY,
+  resolveFamily,
+} from '@repo/core/taxonomy.ts';
 
 import { AnalyserStatus, useAnalyserStatus } from '../components/AnalyserStatus';
+import { RhythmNaming, namingOutcome } from '../components/RhythmNaming';
 import { RhythmWheel } from '../components/RhythmWheel';
+import { StylePicker, type StyleGroup } from '../components/StylePicker';
 import { TrackResult } from '../components/TrackResult';
 import { UploadGroove, type UploadTone } from '../components/UploadGroove';
 import { readAnalysisEvents } from '../lib/analysis/ndjson';
 import type { BeatsEvent, GrooveEvent, Measurement } from '../lib/analysis/types';
+import { refusalMessage, withNothingSaved } from '../lib/generation/refusal';
 import type { GeneratedTrack } from '../lib/generation/types';
 import sampleProfile from '../lib/sample-profile.json';
 
@@ -70,6 +77,18 @@ const LANGUAGE_OPTIONS = SELECTABLE_LANGUAGES.map((code) => ({
   code,
   name: languageName(code),
 })).sort((a, b) => a.name.localeCompare(b.name));
+
+const RHYTHM_REGIONS = [...new Set(SEED_TAXONOMY.map((entry) => entry.region))];
+
+const STYLE_GROUPS: readonly StyleGroup[] = [
+  ...RHYTHM_REGIONS.map((region) => ({
+    label: region,
+    entries: SEED_TAXONOMY.filter((entry) => entry.region === region),
+  })),
+  { label: 'Contemporary genres', entries: GENRE_PRESETS },
+];
+
+const DURATION_OPTIONS = [60, 90, 120, 180, 240] as const;
 
 /** About thirty a second. Fast enough to read as motion, slow enough to leave
  *  the two cores to the analyser, which is still working while this runs. */
@@ -137,11 +156,12 @@ export default function Studio() {
   const [lyrics, setLyrics] = useState('');
   const [language, setLanguage] = useState('en');
   const [rhythm, setRhythm] = useState(sampleProfile.label);
+  const [durationSec, setDurationSec] = useState<number>(60);
   const [rhythmSource, setRhythmSource] = useState<RhythmSource>('library');
   const [tone, setTone] = useState<Tone>('idle');
   const [track, setTrack] = useState<GeneratedTrack | null>(null);
   const [message, setMessage] = useState(
-    'Nothing generated yet. Generation takes about twenty seconds and says which layer answered.',
+    'Nothing generated yet. A one-minute track takes about twenty seconds; longer tracks take longer.',
   );
 
   const [run, setRun] = useState<Run | null>(null);
@@ -336,7 +356,9 @@ export default function Studio() {
     event.preventDefault();
     setTone('working');
     setTrack(null);
-    setMessage('Writing a caption from the rhythm, then generating. This takes about twenty seconds.');
+    setMessage(
+      `Writing a caption from the style, then generating ${clock(durationSec)} of music. A one-minute track usually takes about twenty seconds.`,
+    );
 
     try {
       // The measurement goes with the request whenever the upload is what is
@@ -353,13 +375,14 @@ export default function Studio() {
           lyrics,
           language,
           rhythm,
+          durationSec,
           profile: rhythmSource === 'library' ? null : (measured?.profile ?? null),
         }),
       });
 
       if (!response.ok) {
-        const detail = await response.json().catch(() => ({ error: response.statusText }));
-        throw new Error(detail.error ?? 'Generation failed');
+        const detail: unknown = await response.json().catch(() => null);
+        throw new Error(refusalMessage(detail, response.statusText));
       }
 
       const result = (await response.json()) as GeneratedTrack;
@@ -368,15 +391,12 @@ export default function Studio() {
       setMessage(
         result.provenance.layer === 'live'
           ? 'Done.'
-          : 'The live generator did not answer, so this came from the library.',
+          : (result.libraryReason ??
+              'The live generator did not answer, so this came from the library.'),
       );
     } catch (cause) {
       setTone('error');
-      setMessage(
-        cause instanceof Error
-          ? `${cause.message}. Nothing was charged and nothing was saved.`
-          : 'Generation failed.',
-      );
+      setMessage(cause instanceof Error ? withNothingSaved(cause.message) : 'Generation failed.');
     }
   }
 
@@ -435,14 +455,7 @@ export default function Studio() {
               'A recording measured earlier by the rhythm service, kept as an example. Upload one to replace it.',
           };
 
-  const outcome =
-    measured === null
-      ? null
-      : measured.profile.label === null
-        ? 'unnamed'
-        : machineNamed
-          ? 'named'
-          : 'dropped';
+  const outcome = measured === null ? null : namingOutcome(measured.profile);
 
   // Offered whenever the machine's naming cannot drive generation on its own —
   // which on this hardware is the usual case, not the exception.
@@ -511,7 +524,21 @@ export default function Studio() {
                         a pulse.
                       </span>
                     ) : measured.beats.meterMeasured ? (
-                      <> · {measured.beats.pulsesPerBar} pulses a bar</>
+                      measured.beats.meterBasis === 'additive' ? (
+                        <span className="hint">
+                          {' '}
+                          · inferred from uneven beat lengths: {measured.beats.pulsesPerBar} beats a
+                          bar, one of them half again as long — an additive meter
+                        </span>
+                      ) : measured.beats.meterBasis === 'compound' ? (
+                        <span className="hint">
+                          {' '}
+                          · {measured.beats.pulsesPerBar} beats a bar, each dividing in three — a
+                          compound meter
+                        </span>
+                      ) : (
+                        <> · {measured.beats.pulsesPerBar} pulses a bar</>
+                      )
                     ) : (
                       <span className="hint">
                         {' '}
@@ -537,31 +564,7 @@ export default function Studio() {
               </dl>
 
               <div className="naming" data-outcome={outcome}>
-                {outcome === 'named' ? (
-                  <p>
-                    The analyser named this{' '}
-                    <strong>{machineFamily?.displayName ?? measured.profile.label}</strong>, at{' '}
-                    {measured.profile.labelConfidence.toFixed(2)} confidence.{' '}
-                    {machineFamily === null
-                      ? 'That is not one of the twenty families the generator knows, so pick the closest one below.'
-                      : 'That name is what the caption will carry.'}
-                  </p>
-                ) : outcome === 'dropped' ? (
-                  <p>
-                    The analyser’s best guess is{' '}
-                    <strong>{machineFamily?.displayName ?? measured.profile.label}</strong>, at{' '}
-                    {measured.profile.labelConfidence.toFixed(2)} confidence, under the{' '}
-                    {MIN_LABEL_CONFIDENCE.toFixed(2)} a caption needs before it will state a name. So
-                    it is measured, and unnamed.
-                  </p>
-                ) : (
-                  <p>
-                    The analyser did not name this groove. Its best guess scored{' '}
-                    {measured.profile.labelConfidence.toFixed(2)}, below the floor it will stand
-                    behind, so it returned no name at all. The tempo, meter and fingerprint are still
-                    measurements. Only the name is missing.
-                  </p>
-                )}
+                <RhythmNaming profile={measured.profile} />
 
                 {needsHandName ? (
                   <div className="field">
@@ -603,7 +606,10 @@ export default function Studio() {
         </div>
 
         <div className="hero-copy">
-          <span className="eyebrow data">{SEED_TAXONOMY.length} rhythms, six regions</span>
+          <span className="eyebrow data">
+            {SEED_TAXONOMY.length} rhythms across {RHYTHM_REGIONS.length} regions, plus{' '}
+            {GENRE_PRESETS.length} contemporary genres
+          </span>
           <h1>Music that keeps the world’s time.</h1>
           <p>
             Upload a groove or pick one from the library. mixZen Art measures its tempo, meter and
@@ -633,21 +639,19 @@ export default function Studio() {
 
             <div className="row">
               <div className="field">
-                <label htmlFor="rhythm">Rhythm</label>
-                <select
+                <label id="style-label" htmlFor="rhythm">
+                  Style
+                </label>
+                <StylePicker
                   id="rhythm"
+                  labelId="style-label"
                   value={rhythm}
-                  onChange={(e) => {
-                    setRhythm(e.target.value);
+                  groups={STYLE_GROUPS}
+                  onChange={(slug) => {
+                    setRhythm(slug);
                     setRhythmSource('library');
                   }}
-                >
-                  {SEED_TAXONOMY.map((entry) => (
-                    <option key={entry.slug} value={entry.slug}>
-                      {entry.displayName}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="field">
@@ -660,6 +664,22 @@ export default function Studio() {
                   {LANGUAGE_OPTIONS.map(({ code, name }) => (
                     <option key={code} value={code}>
                       {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="duration">Length</label>
+                <select
+                  id="duration"
+                  value={durationSec}
+                  onChange={(e) => setDurationSec(Number(e.target.value))}
+                >
+                  {DURATION_OPTIONS.map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {clock(seconds)}
+                      {seconds === 60 ? ' (standard)' : ''}
                     </option>
                   ))}
                 </select>
@@ -684,7 +704,7 @@ export default function Studio() {
               )}{' '}
               {measured !== null ? (
                 <>
-                  The caption carries the family’s typical tempo and meter, not the{' '}
+                  The caption carries the style’s typical tempo and meter, not the{' '}
                   {Math.round(measured.profile.tempoBpm)} bpm on the wheel.
                 </>
               ) : null}{' '}
@@ -722,24 +742,10 @@ export default function Studio() {
           </div>
 
           {track && (
-            <TrackResult
-              track={track}
-              title={title}
-              rhythmSlug={rhythm}
-              // Only when the upload drove this song. With the menu driving,
-              // the video falls back to the family's typical tempo and says so,
-              // which beats projecting a grid from a file this track ignored.
-              rhythm={
-                rhythmSource === 'library' || measured === null
-                  ? null
-                  : {
-                      tempoBpm: measured.profile.tempoBpm,
-                      downbeatOffsetMs: measured.profile.downbeatOffsetMs,
-                      pulsesPerBar: measured.beats?.pulsesPerBar ?? 4,
-                      meterMeasured: measured.beats?.meterMeasured ?? false,
-                    }
-              }
-            />
+            // The song's tempo and meter travel with it on the server now (the
+            // songs route records the brief it was generated from), so the
+            // video panels need only the song, not a measurement passed here.
+            <TrackResult track={track} title={title} rhythmSlug={rhythm} />
           )}
         </div>
       </section>

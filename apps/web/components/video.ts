@@ -5,7 +5,7 @@ import type { RenderedVideo } from '../lib/video/types.ts';
 /**
  * What the video panel is allowed to claim, and the arithmetic under it.
  *
- * Beside MakeVideo for the reason price.ts sits beside PublishTrack: the
+ * Beside MakeVideo for the reason price.ts sits beside the publish form: the
  * claims are the part worth pinning down, and a component cannot be reached by
  * a test in this project. Three things live here.
  *

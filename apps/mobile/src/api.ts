@@ -1,4 +1,5 @@
 import { API_TARGET } from './config.ts';
+import { creatorHeaders } from './session.ts';
 
 /**
  * The one API this app calls, and the shape it answers with.
@@ -30,6 +31,10 @@ export interface GeneratedTrack {
   audioUrl: string;
   durationSec: number;
   provenance: Provenance;
+  /** The studio's record of this song; what a music video or a listing is made from. */
+  songId?: string;
+  /** True when the studio kept a copy of the audio, which both need. */
+  audioStored?: boolean;
 }
 
 export interface SongRequest {
@@ -103,6 +108,7 @@ function parseTrack(body: unknown, baseUrl: string): GeneratedTrack | null {
 
   const model = asString(provenance, 'model');
   const seed = asFiniteNumber(provenance, 'seed');
+  const songId = asString(track, 'songId');
 
   return {
     audioUrl: absoluteAudioUrl(audioUrl, baseUrl),
@@ -115,6 +121,8 @@ function parseTrack(body: unknown, baseUrl: string): GeneratedTrack | null {
       ...(model === null ? {} : { model }),
       ...(seed === null ? {} : { seed }),
     },
+    ...(songId === null ? {} : { songId }),
+    audioStored: track['audioStored'] === true,
   };
 }
 
@@ -122,9 +130,10 @@ function parseTrack(body: unknown, baseUrl: string): GeneratedTrack | null {
  * What a response that is not a track is saying.
  *
  * The route answers 400 with a sentence for a bad request and 503 with
- * `{ error, attempted }` when every generation layer refused. Both are worth
- * repeating word for word — "attempted" in particular names which layers were
- * tried, which is the difference between a misconfigured token and a dead wifi.
+ * `{ error, attempted, reasons }` when every generation layer refused. Both are
+ * worth repeating word for word — "reasons" in particular says why each layer
+ * said no, which is the difference between a spent quota, a dead wifi and a
+ * style with no pre-made track. Older studios send only "attempted".
  */
 async function refusal(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);
@@ -135,6 +144,10 @@ async function refusal(response: Response): Promise<string> {
     return `The studio answered ${response.status} instead of a track.`;
   }
 
+  const reasons = record?.['reasons'];
+  if (Array.isArray(reasons) && reasons.length > 0) {
+    return `${error} ${reasons.filter((r) => typeof r === 'string').join('. ')}.`;
+  }
   const attempted = record?.['attempted'];
   if (Array.isArray(attempted) && attempted.length > 0) {
     return `${error} Tried: ${attempted.join(', ')}.`;
@@ -156,7 +169,9 @@ export async function generateSong(request: SongRequest): Promise<GeneratedTrack
     try {
       response = await fetch(`${baseUrl}/api/songs`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        // The creator header makes this song this app's, so a music video or a
+        // listing can be made from it afterwards.
+        headers: { 'content-type': 'application/json', ...(await creatorHeaders()) },
         // `profile` is always null: there is no upload analyser on this app, so
         // the menu is what drives generation and the caption will carry the
         // family's typical tempo and meter. Sending anything else would claim a

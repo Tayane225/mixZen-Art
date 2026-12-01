@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_SPACE } from '../generation/zerogpu.ts';
 import { publish, type PublishOptions } from './publish.ts';
 import { closeStore, getListing, listListings, openStore } from './store.ts';
 import { PublishRejected, type PublishRequest } from './types.ts';
@@ -33,7 +34,7 @@ function request(overrides: Partial<PublishRequest> = {}): PublishRequest {
     seller: 'Thabo',
     priceMinor: 450,
     currency: 'GBP',
-    sourceUrl: 'https://ace-step-ace-step.hf.space/gradio_api/file=/tmp/gradio/out.mp3',
+    sourceUrl: `${DEFAULT_SPACE}/gradio_api/file=/tmp/gradio/out.mp3`,
     durationSec: 60,
     rhythmSlug: 'amapiano',
     caption: 'amapiano, 112 bpm, 4/4',
@@ -115,6 +116,31 @@ describe('publish', () => {
     const listing = await publish(request(), options());
 
     expect(listing.audioUrl.endsWith('.mp3')).toBe(true);
+  });
+
+  it('tries once more when the file host drops the connection', async () => {
+    fetchMock
+      .mockRejectedValueOnce(
+        Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }),
+      )
+      .mockResolvedValueOnce(audio(AUDIO, 'audio/mpeg'));
+
+    const listing = await publish(request(), options());
+
+    expect(listing.audioUrl.endsWith('.mp3')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the format from the bytes when the Space says only octet-stream', async () => {    // What the ACE-Step Space actually sends for a finished WAV: a generic
+    // type, no filename, and RIFF/WAVE inside.
+    const wav = new Uint8Array(AUDIO.length + 12);
+    wav.set(new TextEncoder().encode('RIFF'), 0);
+    wav.set(new TextEncoder().encode('WAVE'), 8);
+    fetchMock.mockResolvedValue(audio(wav, 'application/octet-stream'));
+
+    const listing = await publish(request(), options());
+
+    expect(listing.audioUrl.endsWith('.wav')).toBe(true);
   });
 
   it('stores the listing so it can be read back whole', async () => {

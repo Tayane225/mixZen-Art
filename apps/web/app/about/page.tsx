@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { MIN_LABEL_CONFIDENCE } from '@repo/core/caption.ts';
 import { SELECTABLE_LANGUAGES } from '@repo/core/languages.ts';
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { GENRE_PRESETS, SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
 
 /**
  * What the app does, in the order it does it.
@@ -84,13 +84,19 @@ export default function About() {
       <section className="about-step">
         <p className="about-step-n data">Step 01</p>
         <div className="about-step-body">
-          <h2>Pick a rhythm, or upload one</h2>
+          <h2>Pick a style, or upload one</h2>
           <p>
             The studio opens on {SEED_TAXONOMY.length} rhythm families drawn from {REGIONS.length}{' '}
             regions: {/* Comma-terminated rather than joined with a final "and", because
                           half these region names contain an "and" of their own. */}
             {REGIONS.join(', ')}. Choosing one skips measurement: the family already carries a
             typical tempo and meter, and those are what drive the caption.
+          </p>
+          <p>
+            It also offers {GENRE_PRESETS.length} contemporary genre presets, from hip-hop and R&B
+            to house and drum and bass. A preset is a production brief, not a measured family: it
+            has its own tempo range and palette, but the analyser was never trained to recognise it
+            from audio.
           </p>
           <p>
             The other route is to upload audio. Then the app measures that recording instead, and
@@ -189,10 +195,12 @@ export default function About() {
         <div className="about-step-body">
           <h2>Publish it</h2>
           <p>
-            A finished track can be listed in the market with a title, a name to publish under, and
-            a price. Publishing copies the audio into this app rather than linking to the generator
-            that made it, so a listing keeps playing after that generator goes to sleep. The
-            listings themselves are rows in a SQLite file on disk.
+            A finished track can be listed in the market with a title, a name to publish under, an
+            optional description and price, and its music video if one has been made. The studio
+            publishes from its own stored copy of the song, never from a link the browser hands it,
+            and only once the maker confirms they hold the rights to publish it. Publishing the same
+            song twice opens the listing it already has. The listings themselves are rows in a
+            SQLite file on disk.
           </p>
         </div>
       </section>
@@ -200,12 +208,20 @@ export default function About() {
       <section className="about-step">
         <p className="about-step-n data">Step 06</p>
         <div className="about-step-body">
-          <h2>Cut a video</h2>
+          <h2>Make a video</h2>
           <p>
-            ffmpeg draws the video. There is no model and no GPU in this step at all, and it renders
-            at about 2.1 times realtime, so a minute of song takes something under half a minute to
-            become a video. The cuts land on a beat grid, and where that grid comes from is the
-            part worth reading in the limits below.
+            There are two kinds, and every finished video says which it is. The procedural video is
+            drawn by ffmpeg on this machine — no model and no GPU — at about 2.1 times realtime, so
+            a minute of song takes something under half a minute. Its cuts land on a beat grid, and
+            where that grid comes from is the part worth reading in the limits below.
+          </p>
+          <p>
+            The AI video is made by LTX’s audio-to-video model, a paid service. One request takes at
+            most twenty seconds of audio, so the song is cut into segments on bar and phrase lines,
+            each segment is generated against its own slice of the song, and the pieces are joined
+            and laid over the original recording. The price is shown, and has to be confirmed,
+            before anything is sent; without an API key on the server the option says it is
+            unavailable.
           </p>
         </div>
       </section>
@@ -257,10 +273,13 @@ export default function About() {
           <div>
             <dt>The rhythm name is a guess, and often there is not one</dt>
             <dd>
-              Naming is zero-shot: the audio embedding is compared against an embedding of each
-              family’s description, and nothing was trained on these {SEED_TAXONOMY.length}{' '}
-              families. On a real generated amapiano track it scored 0.05 and the app returned no
-              name at all. Tempo, meter, swing, syncopation and the groove fingerprint are still
+              Naming answers in one of three ways: a name, a short list of suggestions with the
+              reason none was chosen, or “unknown”. The model trained for it learned from real
+              recordings whose labels nobody has yet checked by ear, and on recordings it had never
+              heard it put the uploader’s label among its three suggestions about as often as a
+              random guess would. So it only ever suggests, and says how good its suggestions are.
+              Comparing the audio with each of the {SEED_TAXONOMY.length} family descriptions does
+              no better. Tempo, meter, swing, syncopation and the groove fingerprint are still
               measurements of that recording. Only the name is missing.
             </dd>
           </div>

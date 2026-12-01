@@ -41,6 +41,29 @@ export interface Listing {
    */
   provenance: Provenance;
   publishedAt: string;
+  /** The maker's own description. Absent when they wrote none. */
+  description?: string;
+  /** A music video attached at publish time: a path this app serves. */
+  videoUrl?: string;
+  /**
+   * How that video was made. Always present with videoUrl: a listing never
+   * shows a video without saying whether a model generated it or ffmpeg cut it.
+   */
+  videoProvenance?: VideoProvenance;
+  /** The studio song this listing was published from. One listing per song. */
+  songId?: string;
+}
+
+/**
+ * How a music video was made. `ai` is a generative video model (the provider
+ * and model are named); `procedural` is the local ffmpeg renderer cutting
+ * stills to the beat. The two are never presented as each other.
+ */
+export interface VideoProvenance {
+  kind: 'ai' | 'procedural';
+  provider: string;
+  model?: string;
+  createdAt: string;
 }
 
 /** What the studio sends to publish a finished track. */

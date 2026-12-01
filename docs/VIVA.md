@@ -18,12 +18,12 @@ to give.
 | Asked for | Where it is | How to show it |
 | --- | --- | --- |
 | Compose from a prompt, an uploaded rhythm, lyrics, a title | `apps/web/app/page.tsx` → `app/api/songs/route.ts` → `packages/core/src/caption.ts` → `lib/generation/` | Type a title, a prompt and two lines of lyrics, upload a groove, press Compose. Then open **What the model was told**. Two things in that sentence are worth naming before anyone spots them: the prompt outranks the title, which is used only when there is no prompt, and the lyrics travel beside the caption rather than inside it. Everything else in it is the measurement. |
-| Recognise rhythms from around the world | `services/rhythm/rhythm/` (`beats`, `meter`, `groove`, `embed`, `zeroshot`), `packages/core/src/taxonomy.ts` — 20 families over 6 regions | Upload a recording. Tempo and meter land at about 10s, the wheel at 13s, the name — or no name — at 18–23s. Say up front that it measures well and names badly; the numbers are the claim, the name is not. See the first question below. |
+| Recognise rhythms from around the world | `services/rhythm/rhythm/` (`beats`, `meter`, `groove`, `rhythm_features`, `embed`, `naming`, `head`, `zeroshot`), `packages/core/src/taxonomy.ts` — 20 families over 6 regions | Upload a recording. Tempo and meter land at about 10s, the wheel at 13s, the naming verdict at 18–23s — almost always *Not named*, with the reason and the closest families as suggestions. Say up front that it measures and does not name; the numbers are the claim, the suggestions are not. See the first question below. |
 | Compose in multiple languages | `packages/core/src/languages.ts` — 50 vocal languages, transcribed from ACE-Step's own `VALID_LANGUAGES` | Type two lines of lyrics, choose Portuguese, compose. The caption ends `Portuguese vocals`. The list is derived from the model's, so it cannot promise a language the model does not have. |
-| Generate music videos | `services/video/render.py`, `apps/web/lib/video/render.ts`, `components/MakeVideo.tsx` | **Make the video** under a finished track. About 2.1x realtime, so a 60-second song is about 30 seconds of waiting. The line underneath says whether the cuts came from your measurement or from the family's typical figures. |
-| A marketplace for buying and selling | `apps/web/lib/market/`, `app/market/`, `app/api/market/` | Publish the track, open `/market`, open the listing. Read the line on the page out loud before anyone asks: nothing is for sale, there is no checkout and no payment. |
+| Generate music videos | `services/video/render.py`, `apps/web/lib/video/` (`jobs/`, `ltx/`, `assemble.ts`), `components/CreateMusicVideo.tsx` | **Create Music Video** under a finished track, then *Procedural*. About 2.1x realtime, so a 60-second song is about 30 seconds of waiting, with progress on screen; the result is labelled *Procedural video (ffmpeg, no AI model)*. Show the *AI* option's estimate too — segments cut on bar lines, seconds billed, price — and the line saying it is not configured: the cost is visible before anything could be spent, and nothing is ever sent without a confirmation. It has never run against the paid service; say so. |
+| A marketplace for buying and selling | `apps/web/lib/market/`, `app/market/`, `app/api/market/` | *Publish to Marketplace*: the button stays disabled until the rights box is ticked; attach the video. Then `/market`, the listing, press play. Read the line on the page out loud before anyone asks: nothing is for sale, there is no checkout and no payment. |
 | A media player | Native `<audio controls>` in `TrackResult.tsx` and `app/market/[id]/page.tsx`; a hand-built one on `expo-audio` in `apps/mobile/src/components/TrackCard.tsx` | Press play. The browser's own controls are a choice: a demonstration is the wrong place to find out that a hand-built scrubber misbehaves on the venue's browser. The phone app needed its own, and has one. |
-| A model that is quick and easy to train | `services/rhythm/rhythm/classify.py`, `train/build_dataset.py`, `train/train_head.py`, `train/evaluate.py` | This one cannot be shown running, and saying so first is the answer. Show the code: `build_dataset.py` computes each clip's CLAP embedding and rhythm features **once**, so the head is a small MLP over precomputed vectors and refits in minutes on this laptop with no GPU. `evaluate.py` measures three ablations so the design claim is tested rather than asserted. What is missing is a labelled dataset, not the training path — nothing has ever been fitted. |
+| A model that is quick and easy to train | `services/rhythm/train/train_real.py`, `rhythm/rhythm_features.py`, `rhythm/head.py`, `eval/extract.py` (the older generated-audio path: `train/build_dataset.py`, `train/train_head.py`) | Show `services/rhythm/eval/reports/rhythm-eval-2026-11-18-provisional.md`. Features are measured once per recording and cached, so fitting a head is seconds on this laptop with no GPU; the full run — seven classifiers, five feature sets, a nested leave-one-group-out estimate — takes about forty minutes. Then say the result plainly: trained on 23 real recordings whose labels nobody has checked, it is at chance on recordings it has not heard, so the head it wrote only suggests. What is missing is verified labels and more recordings, not the training path. |
 
 ## The running order
 
@@ -49,14 +49,17 @@ is what fills the rest of the slot:
 3. **Compose from that measurement.** About 16s when the free quota answers.
 4. **Read the provenance line.** *Generated now* or *From the library*. Say
    which one it is, out loud, either way.
-5. **Make the video.** About 30s for a 60-second song.
-6. **Publish it**, then `/market`, then the listing, then press play.
+5. **Create Music Video → Procedural.** About 30s for a 60-second song. Open
+   the *AI* option long enough to show its estimate.
+6. **Publish it** — tick the rights box, attach the video — then `/market`,
+   then the listing, then press play.
 7. **`/about`** if there is time. The stage timings and the limitations are
    already on that page, written down before anyone asked.
 
 Two things not to do. Do not start a video render while an analysis is running —
-this machine has two cores and both jobs want them; the renderer refuses a
-second render outright rather than queueing one. And do not invite two people to
+this machine has two cores and both jobs want them; videos run one at a time,
+and a second video of the same song is refused while the first is being made.
+And do not invite two people to
 upload at once: the analyser takes one at a time with one more queued, and turns
 the third away.
 
@@ -69,31 +72,39 @@ network that works: `node scripts/record-demo.mjs docs/demo-backup.mp4 180`.
 
 This one is coming. Answer it before it is asked, in this order.
 
-**It measures. It does not name.** On 29 openly licensed real recordings it
-measured 27 — tempo, meter, swing ratio, syncopation index and a 192-bin groove
-fingerprint folded onto one bar, for every one of them. It named **none** of
-them. That is `services/rhythm/eval/report.json`: `clipsNamed: 0`,
-`clipsUnnamed: 27`.
+**It measures. It does not name.** On 39 openly licensed real recordings it
+measured 38 — tempo, meter (and how it decided the meter), swing ratio,
+syncopation index and the groove fingerprint, for every one of them. Zero-shot
+CLAP names none of them: its scores sit at chance on every recording.
 
-**The cause is known and specific.** Naming is zero-shot. The recording's CLAP
-embedding is compared against an embedding of each family's written description,
-and CLAP is trained on timbre and semantics — what the instruments are — not on
-where the accents fall, which is the thing that separates one rhythm from
-another. A naming has to clear three times chance to be shown, which is 0.15
-across twenty families (`services/rhythm/rhythm/zeroshot.py`). Nothing cleared
-it.
+**It was trained, and that is the stronger half of the answer.**
+`train/train_real.py` trained heads on the real recordings themselves — seven
+classifiers, five feature sets — and measured them with nested
+leave-one-group-out: the model and its features are chosen without ever seeing
+the artist it is tested on. On recordings it had never heard, the best head put
+the uploader's label among its three suggestions 26% of the time. A random guess
+among its 12 families manages 25%. That is chance, and the report says so.
 
-**The app never fills that gap in.** It shows no name, and generation carries on
-from the tempo and the meter, which are measurements. Refusing to name is the
-designed behaviour, not a crash.
+**The cause is known and specific.** The labels are uploaders' tags that nobody
+has listened to — the audit marks 15 of 39 suspect from metadata alone. Most
+families have one or two independent recordings, and four have none. And the
+off-the-shelf models key on timbre: CLAP ranks all three teental clips first
+because it hears a tabla, not the sixteen-beat cycle, and the September head,
+trained on generated audio, confidently named 20 of 27 and agreed with the tag
+on none of them.
 
-**What would fix it** is the row of the brief about training: a labelled dataset
-and the head in `classify.py`, which concatenates the embedding with the
-hand-crafted rhythm features precisely because CLAP alone confuses rhythms that
-share instrumentation. That is the next piece of work, and it is scoped.
+**The app never fills that gap in.** It says *Not named*, gives the reason —
+including that sentence about chance — and lists the closest families as
+suggestions with uncalibrated scores. Generation carries on from the tempo and
+the meter, which are measurements.
+
+**What would fix it**: a listening session (`python -m eval.verify_labels`)
+to turn tags into verified labels, then at least five independent recordings
+per family. The pipeline is ready for both; `docs/engineering/02-rhythm-diagnosis.md`
+has every number.
 
 Say the harder half too: **tempo and meter accuracy are `null`.** Nobody has
-tapped these 29 clips out against a metronome, so `trueBpm` and `trueMeter` are
+tapped these clips out against a metronome, so `trueBpm` and `trueMeter` are
 empty, and `score_holdout` leaves an unverified clip out of that gate's
 denominator instead of scoring it against a stand-in. A measured limitation with
 a known cause is a far stronger position than an accuracy figure nobody can
@@ -101,13 +112,20 @@ check.
 
 ### "How do you know any of these numbers?"
 
-`services/rhythm/eval/manifest.csv`: 29 clips covering 14 of the 20 families,
-each row carrying its licence, its source URL and the SHA-256 of the exact file,
-so a re-fetch on another machine can be checked byte for byte. 27 measured. The
-two refusals are named in the report with their reasons — one gamelan clip
-yielded a single beat where four are needed, one mbalax file would not decode.
+`services/rhythm/eval/manifest.csv`: 39 clips covering 16 of the 20 families,
+each row carrying its licence, its source URL, the SHA-256 of the exact file, its
+label status and the independent group (artist or ensemble) it belongs to, so a
+re-fetch on another machine can be checked byte for byte and no artist is ever
+on both sides of a split. 38 measured. The one refusal is named in the report
+with its reason — a gamelan clip yielded a single beat where four are needed.
+The mbalax file that used to fail to decode now decodes through ffmpeg.
 
-Six families have no clip at all, and the reason is recorded rather than glossed:
+`eval/reports/label-audit.md` says, row by row, why 15 labels are suspect —
+an "mbalax" track titled in Indonesian, a "gnawa" track that is a Balkan
+kyuchek, an "afrobeat" track called *Midday Reggae*. Point at it: it is the
+reason no figure here is called accuracy.
+
+Four families have no clip at all, and the reason is recorded rather than glossed:
 Central and West African dance music is well represented on archive.org and
 almost entirely unlicensed there, so closing that gap means a different source,
 not a longer run of the fetcher.
@@ -146,12 +164,15 @@ a number moved without an explanation is worse than the original.
 
 The two are *meant* to disagree, and each says which it is.
 
-The naming has the same shape, with two floors rather than one. Under three
-times chance the analyser returns no name at all; over that but under 0.35 it
-returns one the studio will not act on, and the page prints the score it got
-beside the threshold it missed and calls the groove *measured, and unnamed*.
-Neither floor is hidden. The screen does that arithmetic out loud, which is
-worth pointing at — it is the same argument in miniature.
+The naming has the same shape. The trained head may only suggest, so the page
+says *Not named* and gives every reason it applied — the labels it learned
+from are unverified; its suggestions were right about as often as chance on
+recordings it had not heard; its top score is under the floor — then lists the
+closest families with uncalibrated scores, labelled as such. When zero-shot
+answers instead, the floors work as before: a score the studio will not act on
+is printed beside the threshold it missed, and the groove is called *measured,
+and unnamed*. Nothing is hidden. The screen does that arithmetic out loud,
+which is worth pointing at — it is the same argument in miniature.
 
 ### "Why is there no checkout?"
 
@@ -160,9 +181,13 @@ card details in a student project would be a liability rather than a feature.
 
 The publishing flow itself is complete, and the parts that matter are the ones
 that stop it lying: a listing owns its own copy of the audio, because a live
-track's URL points into a hosted Space that sleeps and would 404 on stage; and
-there is no DELETE and no PATCH, because no listing has an owner who could
-authorise one. The page says all of this itself, in one line, on every view.
+track's URL points into a hosted Space that sleeps and would 404 on stage; it
+is published from the song the studio stored, never from a link the browser
+supplies; the maker has to confirm they hold the rights; and publishing the
+same song twice returns the listing it already has. A listing belongs to the
+browser that published it — a signed token, not an account — and there is
+still no DELETE and no PATCH. The page says the essentials itself, in one line,
+on every view.
 
 ### "What happens when the free generator refuses?"
 
@@ -186,11 +211,17 @@ The embedding is `laion/larger_clap_music`, Apache-2.0; the music-native
 alternatives are all CC-BY-NC and could not ship here.
 
 What is ours is everything between them: excerpt selection, meter read off beat
-spans, swing, syncopation, the bar-folded fingerprint, the octave resolution and
-the confidence floors. **Nothing in this repository has been trained on audio.**
-The classifier head exists as code, has an evaluation harness, and has never
-been fitted — which is the same fact as the last row of the requirements table,
-and it is better to say it twice than to be caught once.
+spans (including additive and compound bars), swing, syncopation, the
+bar-folded fingerprint, the rhythm-structure features, the octave resolution and
+the confidence floors.
+
+**Two classifier heads have been trained, and neither is allowed to name.** In
+September an MLP on audio that ACE-Step generated: confident on real music and
+agreeing with no label, so it was demoted to suggestions. In November, heads on
+the real recordings themselves: at chance on recordings they had not heard, so
+the deployed one only suggests and says how good its suggestions are. That is
+the same fact as the last row of the requirements table, and it is better to
+say it twice than to be caught once.
 
 ### "Why only twenty rhythms?"
 
@@ -213,18 +244,23 @@ the same: point at the sentence the app already wrote, and read it.
 - **The upload is refused as not ready.** The analyser is still warming and the
   page shows how far through. Say so and keep talking; it fixes itself.
 - **The upload is refused with a reason.** Too few beats to build a grid, a
-  pulse with no bar lines in it, or a file it cannot decode. Read the sentence
-  it gave — it is specific — and say *"it refuses rather than guessing."* Two of
-  the 29 evaluation clips were refused for the first and the last of those, and
-  both are named in the report. Then use the rehearsed second file.
-- **No name comes back.** The expected outcome, not a failure — and the page
-  prints the score its best guess got and the floor it missed. Read those two
-  numbers off the screen, then: *"tempo, meter and groove are all still
-  measurements of this recording. Only the name is missing."* There is a menu
-  underneath to name it yourself — do that and the line above Compose reads
-  *"under the name you gave it"*, so the screen goes on saying whose word it is.
-- **The video button does nothing useful.** ffmpeg. `pnpm preflight` says so in
-  one line. Skip the video; nothing else depends on it.
+  pulse with no bar lines in it, a clip too short or too long, or a file it
+  cannot decode. Read the sentence it gave — it is specific — and say *"it
+  refuses rather than guessing."* One of the 39 evaluation clips is refused for
+  the first of those, and it is named in the report. Then use the rehearsed
+  second file.
+- **No name comes back.** The expected outcome, not a failure. The page says
+  *Not named* and why, and lists the closest families with their scores. Read
+  the reason off the screen — the sentence about chance especially — then:
+  *"tempo, meter and groove are all still measurements of this recording. Only
+  the name is missing."* There is a menu underneath to name it yourself — do
+  that and the line above Compose reads *"under the name you gave it"*, so the
+  screen goes on saying whose word it is.
+- **The video does nothing useful.** ffmpeg. `pnpm preflight` says so in one
+  line. Skip the video; nothing else depends on it.
+- **The AI video says it is not configured.** Correct: there is no key on this
+  machine, and the procedural video is the one to show. The estimate above it
+  is the point — the price is on screen before anything could be spent.
 - **The market is empty.** `pnpm seed-market`, no network needed, then reload.
 - **Nothing works at all.** Play `docs/demo-backup.mp4` and narrate it. Say what
   it is — a recording made the day before on a network that worked. That is

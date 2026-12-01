@@ -16,6 +16,50 @@ number from any of this.** A head trained the way this file describes has
 learned what ACE-Step's rendition of a rhythm sounds like, which is not the same
 thing as what the rhythm sounds like.
 
+## Current path (November 2026): train on real recordings — `train_real.py`
+
+Everything from [the Colab notebook](#the-easiest-path-the-colab-notebook)
+onwards describes the first-generation head: an MLP fitted on ACE-Step output
+and saved as `train/head.joblib`. It is kept, and still loads, but it is no
+longer the recommended path. Its measured behaviour on real music — high scores,
+no agreement — is in `docs/engineering/02-rhythm-diagnosis.md`.
+
+The second-generation head is fitted on **real, openly licensed recordings**
+from `eval/manifest.csv`, on rhythm-structure features (`rhythm/rhythm_features.py`,
+version `rf@2.0.0`: onset patterns per beat and per bar in three frequency
+bands, a downbeat-invariant bar spectrum, periodicity measured in beats,
+inter-onset intervals, subdivision and beat-length asymmetry) as well as CLAP.
+
+```
+cd services/rhythm
+uv run python -m eval.audit_labels          # metadata audit → label status, groups
+uv run python -m eval.verify_labels         # listen and mark rows verified/rejected (local web page)
+uv run python -m eval.extract               # measure every recording once; cached by analyser+feature version
+uv run python -m train.train_real           # default --labels verified
+uv run python -m train.train_real --labels unverified          # what was run on 2026-11-18
+uv run python -m train.train_real --labels unverified --include-suspect --no-deploy
+```
+
+What `train_real.py` does, and why:
+
+- **Groups, not files, are the unit of evaluation.** Recordings by one artist or
+  ensemble share a group; leave-one-group-out means a held-out recording never
+  has a sibling in training.
+- **Seven CPU classifiers × five feature sets are compared** (logistic
+  regression, linear and RBF SVM, random forest, gradient boosting, nearest
+  centroid, 3-NN; rhythm, CLAP, both, the original groove features, rhythm plus
+  groove). That table is selection-biased, and says so.
+- **The honest figure is nested.** In each outer fold the model *and* its
+  features are chosen by an inner group split that never sees the held-out
+  recording, and the out-of-distribution threshold is refitted per fold.
+- **The head is only deployed if it beats the existing baselines** (zero-shot
+  CLAP and the legacy head) on nested top-3 agreement; otherwise it is written
+  as `train/rhythm-head.provisional.joblib` and the service never loads it.
+- **A head trained on unverified labels may not assert a name.** It is saved
+  with `assertNames: false`, and the analyser then offers its families as
+  *candidates* and reports the state `uncertain` or `unknown`, never `named`.
+- Every run writes `eval/reports/rhythm-eval-<date>[-provisional].{md,json}`.
+
 ## The easiest path: the Colab notebook
 
 `train_on_colab.ipynb` does everything below on a free Colab or Kaggle GPU, and
@@ -135,16 +179,28 @@ rather than assuming it.
 
 ## 4. Give it to the service
 
-The analyser loads `train/head.joblib` at warm-up. `RHYTHM_HEAD_PATH` overrides
-the path; the default is absolute and resolved from the source file, not the
+The analyser loads `train/rhythm-head.joblib` (a second-generation head, written
+by `train_real.py`) at warm-up, and falls back to the legacy
+`train/head.joblib` when that file is absent. `RHYTHM_HEAD_PATH` overrides the
+path; the default is absolute and resolved from the source file, not the
 working directory. Restart the service and it picks the head up.
 
-`GET /readyz` reports which naming path is live in `detail`:
+A legacy head is wrapped so that it can only *suggest candidates*: its raw MLP
+probabilities are uncalibrated and measurably overconfident on real music, so
+it never asserts a name. A second-generation head carries its own thresholds,
+its out-of-distribution reference and the feature version it was fitted on; a
+head fitted on a different feature version is refused.
+
+`GET /readyz` reports which naming path is live in `detail`, for example:
 
 ```
-"Naming rhythms with the trained head at …\train\head.joblib."
-"Naming rhythms zero-shot; no usable trained head at …\train\head.joblib."
+"Naming rhythms with the trained head at …\train\rhythm-head.joblib (…); it suggests candidates only, because it was trained on labels nobody has verified."
+"Naming rhythms with the legacy trained head at …\train\head.joblib: generated-audio MLP, uncalibrated, so it suggests candidates and never asserts a name."
+"Naming rhythms zero-shot; no usable trained head at …\train\rhythm-head.joblib."
 ```
+
+The analysis cache key includes the naming path, so swapping the head never
+serves labels cached under the previous model.
 
 That line exists because the fallback is silent by design. A head that will not
 load leaves a service that starts, answers and names rhythms — just not with the

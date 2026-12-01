@@ -1,4 +1,4 @@
-import type { RhythmProfile } from '@repo/core/schemas.ts';
+import type { MeterBasis, RhythmProfile } from '@repo/core/schemas.ts';
 
 /**
  * The contract between the web app and the Python analyser.
@@ -41,6 +41,11 @@ export interface BeatsEvent {
    * the machine asserted it.
    */
   meterMeasured: boolean;
+  /**
+   * How the meter was arrived at (analyser rhythm@1.2.0+). Absent from older
+   * analysers, which only ever counted pulses.
+   */
+  meterBasis?: MeterBasis;
 }
 
 export interface GrooveEvent {

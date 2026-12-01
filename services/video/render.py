@@ -39,10 +39,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # --------------------------------------------------------------------------
-# Palettes keyed by the world-rhythm family the classifier reports. The claim
-# is not that these are objectively correct colours for each tradition; it is
-# that the video's look is DERIVED FROM THE ANALYSIS rather than picked at
-# random, which is the part worth defending in a viva.
+# Palettes keyed by the style the studio reports: usually a world-rhythm family
+# from the classifier, sometimes a contemporary generation preset. The claim is
+# not that these are objectively correct colours for each tradition; it is that
+# the video's look is DERIVED FROM THE ANALYSIS rather than picked at random,
+# which is the part worth defending in a viva.
 # --------------------------------------------------------------------------
 PALETTES: dict[str, tuple[str, str, str]] = {
     "afrobeat":    ("0x1a0f00", "0xff8c1a", "0xffd166"),
@@ -78,6 +79,19 @@ PALETTES: dict[str, tuple[str, str, str]] = {
     "baiao":       ("0x130d02", "0xe09f3e", "0xfff3b0"),
     "teental":     ("0x0e0a18", "0x5e60ce", "0xffd97d"),
     "rachenitsa":  ("0x0d0909", "0xc1121f", "0xfdf0d5"),
+    # Contemporary studio presets. These are generation briefs rather than
+    # classifier families, but the renderer only needs a label and a mood.
+    "hip_hop":     ("0x0b0b10", "0xff6b35", "0xf7c59f"),
+    "trap":        ("0x0a0612", "0x9d4edd", "0x00f5d4"),
+    "rnb":         ("0x120713", "0xc9184a", "0xffccd5"),
+    "afrobeats":   ("0x08140c", "0x00c853", "0xffd600"),
+    "dancehall":   ("0x07140a", "0xf9c74f", "0x43aa8b"),
+    "house":       ("0x080b1a", "0x3a86ff", "0xff006e"),
+    "techno":      ("0x05070a", "0x00e5ff", "0xf5f5f7"),
+    "drum_and_bass": ("0x050a12", "0x00b4d8", "0xffd166"),
+    "pop":         ("0x160714", "0xff4d6d", "0x4cc9f0"),
+    "rock":        ("0x0a0a0a", "0xd90429", "0xedf2f4"),
+    "gospel":      ("0x120e04", "0xd4af37", "0xf8f4e3"),
 }
 DEFAULT_PALETTE = ("0x0a0a12", "0x5b8cff", "0xf5f5f7")
 
@@ -145,8 +159,8 @@ def load_grid(audio: Path, ffprobe: str, profile: Path | None) -> Grid:
             label=d.get("label"),
             duration=duration,
         )
-    import librosa            # noqa: PLC0415 - fallback path only
-    import numpy as np        # noqa: PLC0415
+    import librosa  # noqa: PLC0415 - fallback path only
+    import numpy as np  # noqa: PLC0415
     y, sr = librosa.load(str(audio), sr=22050, mono=True)
     tempo, frames = librosa.beat.beat_track(y=y, sr=sr, units="frames")
     beats = librosa.frames_to_time(frames, sr=sr).tolist()

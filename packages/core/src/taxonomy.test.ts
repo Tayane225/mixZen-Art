@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SEED_TAXONOMY, resolveFamily } from '#taxonomy.ts';
+import { GENRE_PRESETS, SEED_TAXONOMY, STUDIO_STYLES, resolveFamily } from '#taxonomy.ts';
 import { TaxonomyEntry } from '#schemas.ts';
 
 describe('SEED_TAXONOMY', () => {
@@ -37,6 +37,30 @@ describe('SEED_TAXONOMY', () => {
   });
 });
 
+describe('GENRE_PRESETS', () => {
+  it('adds contemporary styles without changing the measurable seed taxonomy', () => {
+    expect(SEED_TAXONOMY).toHaveLength(20);
+    expect(GENRE_PRESETS.map((entry) => entry.slug)).toEqual(
+      expect.arrayContaining(['hip-hop', 'trap', 'rnb', 'afrobeats', 'house']),
+    );
+    expect(STUDIO_STYLES).toHaveLength(SEED_TAXONOMY.length + GENRE_PRESETS.length);
+  });
+
+  it('validates every preset and keeps every studio slug unique', () => {
+    for (const entry of GENRE_PRESETS) {
+      expect(TaxonomyEntry.safeParse(entry).success, `${entry.slug} failed`).toBe(true);
+    }
+
+    const slugs = STUDIO_STYLES.map((entry) => entry.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+  });
+
+  it('keeps afrobeat and afrobeats as separate styles', () => {
+    expect(resolveFamily('afrobeat')?.slug).toBe('afrobeat');
+    expect(resolveFamily('afrobeats')?.slug).toBe('afrobeats');
+  });
+});
+
 describe('resolveFamily', () => {
   it('resolves exact slugs and display names', () => {
     expect(resolveFamily('coupe-decale')?.slug).toBe('coupe-decale');
@@ -59,6 +83,17 @@ describe('resolveFamily', () => {
   it('never confuses the two families with each other', () => {
     expect(resolveFamily('ragae')?.slug).not.toBe('coupe-decale');
     expect(resolveFamily('coupe decale')?.slug).not.toBe('reggae-one-drop');
+  });
+
+  it('resolves the spellings people use for contemporary genres', () => {
+    expect(resolveFamily('rap')?.slug).toBe('hip-hop');
+    expect(resolveFamily('hip hop')?.slug).toBe('hip-hop');
+    expect(resolveFamily('R&B')?.slug).toBe('rnb');
+    expect(resolveFamily('rnb')?.slug).toBe('rnb');
+    expect(resolveFamily('rhythm and blues')?.slug).toBe('rnb');
+    expect(resolveFamily('drum & bass')?.slug).toBe('drum-and-bass');
+    expect(resolveFamily('DnB')?.slug).toBe('drum-and-bass');
+    expect(resolveFamily('dance hall')?.slug).toBe('dancehall');
   });
 
   it('returns null for blank or unknown names rather than guessing', () => {

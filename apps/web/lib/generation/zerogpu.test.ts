@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SPACE, buildPayload, parseCompletion } from './zerogpu.ts';
+import { DEFAULT_SPACE, buildPayload, createZeroGpuBackend, parseCompletion } from './zerogpu.ts';
 import type { GenerationRequest } from './types.ts';
 
 /**
@@ -34,6 +34,10 @@ describe('buildPayload', () => {
     expect(payload[0]).toBe(60);
     expect(payload[1]).toBe('amapiano, 112 bpm, log drum');
     expect(payload[2]).toBe('[verse]\nSlow light over the water');
+  });
+
+  it('sends a longer duration unchanged instead of clamping it to sixty', () => {
+    expect(buildPayload({ ...REQUEST, durationSec: 240 })[0]).toBe(240);
   });
 
   it('keeps the step count in position 3, where a shifted argument would corrupt it', () => {
@@ -80,5 +84,134 @@ describe('parseCompletion', () => {
 
   it('throws when a completion arrives carrying no audio', () => {
     expect(() => parseCompletion('event: complete\ndata: [null, {}]\n\n')).toThrow(/no audio/);
+  });
+
+  it('suggests a token for a silent refusal only when none was sent', () => {
+    const silent = 'event: error\ndata: null\n\n';
+
+    expect(() => parseCompletion(silent)).toThrow(/a HuggingFace token raises it/);
+    expect(() => parseCompletion(silent, DEFAULT_SPACE, true)).toThrow(
+      /this Hugging Face account's GPU quota is spent/,
+    );
+    expect(() => parseCompletion(silent, DEFAULT_SPACE, true)).not.toThrow(/token raises/);
+  });
+});
+
+const COMPLETE =
+  'event: complete\ndata: [{"url":"https://example.test/track.mp3"},{"actual_seeds":[7]}]\n\n';
+
+function queueResponse(eventId = 'evt-1') {
+  return { ok: true, status: 200, json: async () => ({ event_id: eventId }) };
+}
+
+function streamResponse(body = COMPLETE) {
+  return { ok: true, status: 200, text: async () => body };
+}
+
+function networkError(code: string) {
+  return Object.assign(new TypeError('fetch failed'), { cause: { code } });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the live Space client', () => {
+  it('charges the job to this account rather than to the Space’s owner', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(queueResponse())
+      .mockResolvedValueOnce(streamResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createZeroGpuBackend({ token: 'hf_test' }).generate(
+      REQUEST,
+      new AbortController().signal,
+    );
+
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers['x-hf-authorization']).toBe('Bearer hf_test');
+    // Gradio renames `Authorization` away precisely because the proxy ignores
+    // it; sending only that is what quietly bills the Space owner instead.
+    expect(headers['Authorization']).toBeUndefined();
+  });
+
+  it('retries one transient connection failure before giving up', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(networkError('UND_ERR_CONNECT_TIMEOUT'))
+      .mockResolvedValueOnce(queueResponse())
+      .mockResolvedValueOnce(streamResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const track = await createZeroGpuBackend().generate(
+      REQUEST,
+      new AbortController().signal,
+    );
+
+    expect(track.audioUrl).toBe('https://example.test/track.mp3');
+    expect(track.provenance.seed).toBe(7);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries a dropped result stream as well, because the job is already queued', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(queueResponse())
+      .mockRejectedValueOnce(networkError('ECONNRESET'))
+      .mockResolvedValueOnce(streamResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const track = await createZeroGpuBackend().generate(
+      REQUEST,
+      new AbortController().signal,
+    );
+
+    expect(track.audioUrl).toBe('https://example.test/track.mp3');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a spent quota, because the answer will not change', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(queueResponse())
+      .mockResolvedValueOnce(streamResponse('event: error\ndata: null\n\n'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      createZeroGpuBackend().generate(REQUEST, new AbortController().signal),
+    ).rejects.toThrow(/free GPU quota/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry an HTTP refusal from the Space', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      statusText: 'Bad Request',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      createZeroGpuBackend().generate(REQUEST, new AbortController().signal),
+    ).rejects.toThrow(/refused the job: 400/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a gateway error one retry', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 502, statusText: 'Bad Gateway' })
+      .mockResolvedValueOnce(queueResponse())
+      .mockResolvedValueOnce(streamResponse());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const track = await createZeroGpuBackend().generate(
+      REQUEST,
+      new AbortController().signal,
+    );
+
+    expect(track.audioUrl).toBe('https://example.test/track.mp3');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

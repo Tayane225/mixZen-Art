@@ -2,7 +2,13 @@ import csv
 
 import pytest
 
-from eval.run_holdout import ManifestRow, load_manifest, score_holdout
+from eval.run_holdout import (
+    ContaminatedHoldoutError,
+    ManifestRow,
+    load_manifest,
+    refuse_contaminated,
+    score_holdout,
+)
 
 
 def _write(path, rows: list[dict]) -> None:
@@ -143,3 +149,34 @@ def test_scoring_handles_an_unnamed_prediction() -> None:
         "dropped from the computation -- silently dropping it would inflate the reported "
         "macro-F1 above the classifier's real, lower accuracy"
     )
+
+
+def _v2_head(card: dict) -> object:
+    from rhythm.head import RhythmHead, Thresholds
+
+    return RhythmHead(
+        pipeline=None,
+        classes=["samba"],
+        feature_version="rf@test",
+        feature_blocks=["rhythm"],
+        feature_dim=1,
+        thresholds=Thresholds(min_score=1.01, min_margin=0.1),
+        ood=None,
+        calibrated=False,
+        assert_names=False,
+        class_groups={},
+        card=card,
+    )
+
+
+def test_a_head_trained_on_this_corpus_is_never_scored_on_it() -> None:
+    with pytest.raises(ContaminatedHoldoutError, match="own training data"):
+        refuse_contaminated(_v2_head({"trainedOn": 23, "labelPolicy": "unverified"}))
+
+
+def test_zero_shot_and_heads_from_elsewhere_may_be_scored() -> None:
+    from rhythm.head import LegacyHead
+
+    refuse_contaminated(None)
+    refuse_contaminated(LegacyHead(pipeline=None))
+    refuse_contaminated(_v2_head({}))

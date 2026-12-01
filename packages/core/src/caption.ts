@@ -43,16 +43,19 @@ function present(value: string | null | undefined): value is string {
 export function captionFrom(source: CaptionSource, intent: CaptionIntent = {}): string {
   const parts: string[] = [];
 
-  // The user's words lead. The measurement colours their intent; it does not
-  // replace it.
+  // The selected style leads when it is known. A text-conditioned model weights
+  // the opening tags heavily, and a free-text prompt can otherwise override the
+  // rhythm the user just chose -- the failure that made reggae requests come
+  // back as whatever genre the prompt happened to mention.
+  if (present(source.label) && source.labelConfidence >= MIN_LABEL_CONFIDENCE) {
+    parts.push(source.label);
+  }
+
+  // The user's words colour the style; they do not replace it.
   if (present(intent.prompt)) {
     parts.push(intent.prompt.trim());
   } else if (present(intent.title)) {
     parts.push(intent.title.trim());
-  }
-
-  if (present(source.label) && source.labelConfidence >= MIN_LABEL_CONFIDENCE) {
-    parts.push(source.label);
   }
 
   if (source.tempoBpm > 0) {

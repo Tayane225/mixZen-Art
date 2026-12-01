@@ -88,8 +88,17 @@ export function createCacheBackend(manifestPath: string = DEFAULT_MANIFEST_PATH)
       // demonstration should not need a rebuild or a restart.
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as CacheManifest;
 
-      const cached = selectTrack(manifest.tracks ?? [], request);
-      if (!cached) throw new Error(`nothing cached for ${request.rhythmSlug}`);
+      const tracks = manifest.tracks ?? [];
+      const cached = selectTrack(tracks, request);
+      if (!cached) {
+        // Name what IS cached: on a day the live generator refuses, choosing one
+        // of these styles is the thing that still works.
+        const styles = [...new Set(tracks.map((t) => t.rhythmSlug))].sort();
+        throw new Error(
+          `nothing pre-made for ${request.rhythmSlug || 'a song with no style chosen'}` +
+            (styles.length > 0 ? ` (the library has ${styles.join(', ')})` : ' (the library is empty)'),
+        );
+      }
 
       return toGeneratedTrack(cached);
     },

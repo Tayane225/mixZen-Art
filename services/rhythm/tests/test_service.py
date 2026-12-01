@@ -180,12 +180,16 @@ def put_head(monkeypatch: pytest.MonkeyPatch, path: Path, pipeline: object) -> N
 
     The file's contents are irrelevant because the unpickling is stubbed; what
     matters is that it exists, since that is the test load_head applies first.
+    A bare pipeline is what a legacy (v1) head file unpickles as.
     """
-    from rhythm.classify import RhythmClassifier
+    from rhythm.head import LegacyHead
+    from rhythm.service import warmup as warmup_module
 
     path.write_bytes(b"stands in for a joblib file")
     monkeypatch.setattr(
-        RhythmClassifier, "load", classmethod(lambda cls, _path: cls(pipeline=pipeline))
+        warmup_module,
+        "load_head_file",
+        lambda _path: LegacyHead(pipeline=pipeline, model_id="stub"),
     )
 
 
@@ -367,6 +371,10 @@ def test_every_event_is_camel_case() -> None:
         "meter",
         "pulsesPerBar",
         "meterMeasured",
+        # rhythm@1.2.0: how the meter was decided (pulse count, additive or
+        # compound refinement, or the default), so an inferred 7/8 is never
+        # shown as a plain count of beats. Parsed by apps/web/lib/analysis.
+        "meterBasis",
     }
     assert set(groove) == {"stage", "grooveFingerprint", "swingRatio", "syncopationIndex"}
     assert set(done) == {"stage", "profile", "measurement"}
@@ -680,11 +688,24 @@ def test_a_file_part_under_any_name_is_accepted() -> None:
 
 
 def test_a_long_file_maps_to_too_long_and_anything_else_to_unsupported_codec() -> None:
-    long_file = _decode_rejection(ValueError("audio is 700s, longer than the 600s limit"), 600)
-    broken = _decode_rejection(ValueError("could not decode audio: unknown format"), 600)
+    from rhythm.errors import AudioTooLongError, UnsupportedAudioError
+
+    long_file = _decode_rejection(AudioTooLongError("audio is 700s, longer than the limit"), 600)
+    broken = _decode_rejection(UnsupportedAudioError("could not decode audio: unknown format"), 600)
     assert long_file.code == "too_long"
     assert "10-minute" in long_file.message
     assert broken.code == "unsupported_codec"
+
+
+def test_a_too_short_file_says_so_rather_than_blaming_the_beat_tracker() -> None:
+    """A two-second clip used to reach beat_this and come back as "found only 3
+    beats". The contract has no too_short code, so it travels as
+    no_beat_detected - with a sentence that names the real reason."""
+    from rhythm.errors import AudioTooShortError
+
+    short = _decode_rejection(AudioTooShortError("audio is 1.2s, shorter than the 4s needed"), 600)
+    assert short.code == "no_beat_detected"
+    assert "too short" in short.message
 
 
 def test_silence_maps_to_silent_audio_and_a_thin_grid_to_no_beat_detected() -> None:
@@ -704,10 +725,15 @@ def test_decode_still_words_its_errors_the_way_the_mapping_expects() -> None:
     decode costs librosa.
     """
     source = (PACKAGE_ROOT / "rhythm" / "decode.py").read_text(encoding="utf-8")
-    assert "longer than" in source, (
-        "rhythm/decode.py no longer says 'longer than' in its duration error, so "
-        "_decode_rejection in rhythm/service/app.py will report long files as "
-        "unsupported_codec. Fix the mapping, or give decode.py a dedicated exception."
+    # The length bounds are now typed exceptions, which is what the mapping
+    # reads. These pin that decode still raises them rather than a bare error.
+    assert "raise AudioTooLongError" in source, (
+        "rhythm/decode.py no longer raises AudioTooLongError for long files, so "
+        "_decode_rejection in rhythm/service/app.py will report them as unsupported_codec."
+    )
+    assert "raise AudioTooShortError" in source, (
+        "rhythm/decode.py no longer raises AudioTooShortError for short files, so "
+        "_decode_rejection will blame the codec for a clip that is merely too short."
     )
     beats_source = (PACKAGE_ROOT / "rhythm" / "beats.py").read_text(encoding="utf-8")
     assert "silent" in beats_source, (
@@ -1058,7 +1084,9 @@ def test_the_head_is_found_from_the_source_file_not_the_working_directory(
     monkeypatch.delenv(HEAD_PATH_ENV)
     monkeypatch.chdir(tmp_path)
     assert head_path().is_absolute()
-    assert head_path().name == "head.joblib"
+    # The v2 head written by train/train_real.py wins when it exists; otherwise
+    # the legacy v1 file is where the head is looked for.
+    assert head_path().name in {"rhythm-head.joblib", "head.joblib"}
 
 
 def test_no_trained_head_names_rhythms_zero_shot(isolated_head: Path) -> None:

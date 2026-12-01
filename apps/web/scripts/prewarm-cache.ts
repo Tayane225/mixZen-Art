@@ -10,19 +10,75 @@
  *   pnpm --filter web prewarm amapiano gnawa   # only these families
  */
 
+import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { SEED_TAXONOMY } from '@repo/core/taxonomy.ts';
+import { resolveFamily } from '@repo/core/taxonomy.ts';
 import { captionFrom } from '@repo/core/caption.ts';
 
 import { upsertTrack, type CachedTrack, type CacheManifest } from '../lib/generation/cache.ts';
+import { generateLayered } from '../lib/generation/layered.ts';
+import { createMirrorBackend } from '../lib/generation/mirror.ts';
 import { createZeroGpuBackend } from '../lib/generation/zerogpu.ts';
+import { audioExtension } from '../lib/market/publish.ts';
 import type { GenerationRequest } from '../lib/generation/types.ts';
 
 const OUT_DIR = join(process.cwd(), 'public', 'cache');
 const MANIFEST = join(OUT_DIR, 'manifest.json');
 const DURATION_SEC = 60;
+
+/**
+ * The cached library ships as MP3, because the manifest is committed and a
+ * clone must actually have the files it points at. The canonical Space already
+ * answers in MP3; the mirror renders WAV, which is roughly ten times larger and
+ * ignored by git as a scratch artefact. Transcoding keeps both Spaces feeding
+ * one format rather than either bloating the repository with WAVs or banking a
+ * cache a fresh clone cannot serve.
+ */
+function transcodeToMp3(bytes: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const ffmpeg = spawn(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        'pipe:0',
+        '-f',
+        'mp3',
+        '-codec:a',
+        'libmp3lame',
+        '-b:a',
+        '320k',
+        'pipe:1',
+      ],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+
+    const chunks: Buffer[] = [];
+    let stderr = '';
+    ffmpeg.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    ffmpeg.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    ffmpeg.on('error', reject);
+    ffmpeg.on('close', (code) => {
+      if (code === 0 && chunks.length > 0) {
+        resolve(Buffer.concat(chunks));
+        return;
+      }
+      reject(
+        new Error(
+          `ffmpeg could not transcode the track (exit ${code}): ${stderr.trim().slice(0, 200)}`,
+        ),
+      );
+    });
+
+    ffmpeg.stdin.end(bytes);
+  });
+}
 
 /**
  * Chosen to cover every region in the taxonomy and several vocal languages,
@@ -40,11 +96,14 @@ const PLAN: Array<{ slug: string; language: string; lyrics: string }> = [
   { slug: 'coupe-decale', language: 'fr', lyrics: '[verse]\nAbidjan se réveille\n[chorus]\nDanse encore' },
   { slug: 'reggae-one-drop', language: 'en', lyrics: '[verse]\nSlow light over Kingston\n[chorus]\nHold the line' },
   { slug: 'rachenitsa', language: 'unknown', lyrics: '' },
+  { slug: 'hip-hop', language: 'en', lyrics: '[verse]\nCity lights on the wet asphalt\n[chorus]\nKeep moving' },
+  { slug: 'rnb', language: 'en', lyrics: '[verse]\nThe room is almost morning\n[chorus]\nStay a little longer' },
+  { slug: 'afrobeats', language: 'en', lyrics: '[verse]\nSun on the crowded street\n[chorus]\nMove with me' },
 ];
 
 function toRequest(slug: string, language: string, lyrics: string): GenerationRequest {
-  const family = SEED_TAXONOMY.find((entry) => entry.slug === slug);
-  if (!family) throw new Error(`no such rhythm: ${slug}`);
+  const family = resolveFamily(slug);
+  if (!family) throw new Error(`no such style: ${slug}`);
 
   const [low, high] = family.typicalTempoRange;
 
@@ -95,7 +154,10 @@ async function main() {
   }
 
   await mkdir(OUT_DIR, { recursive: true });
-  const backend = createZeroGpuBackend({ token: process.env['HF_TOKEN'] });
+  const backends = [
+    createMirrorBackend({ token: process.env['HF_TOKEN'] }),
+    createZeroGpuBackend({ token: process.env['HF_TOKEN'] }),
+  ];
 
   let tracks = await existingTracks();
   const before = tracks.length;
@@ -109,20 +171,32 @@ async function main() {
     }
 
     const request = toRequest(entry.slug, entry.language, entry.lyrics);
-    const name = `${entry.slug}-${entry.language}.mp3`;
     process.stdout.write(`${entry.slug} (${entry.language}) … `);
 
-    // Each track gets its own generous budget: this runs unattended, ahead of
-    // time, so patience here costs nothing and buys a fuller cache.
+    // Each track gets a generous budget per backend: this runs unattended,
+    // ahead of time, so patience here costs nothing and buys a fuller cache.
+    // The deadline still bounds one track, so a dead first Space cannot make
+    // the whole prewarm look hung.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 300_000);
 
     try {
-      const track = await backend.generate(request, controller.signal);
+      const track = await generateLayered(request, backends, {
+        budgetMs: 180_000,
+        deadlineMs: 300_000,
+      });
       const audio = await fetch(track.audioUrl, { signal: controller.signal });
       if (!audio.ok) throw new Error(`download failed: ${audio.status}`);
 
-      await writeFile(join(OUT_DIR, name), Buffer.from(await audio.arrayBuffer()));
+      // Both Spaces feed one committed format. The mirror declares
+      // `application/octet-stream`, so the bytes say what arrived; anything
+      // that is not already MP3 is transcoded rather than written under a
+      // name a clone would not have.
+      const bytes = Buffer.from(await audio.arrayBuffer());
+      const served = audioExtension(bytes, audio.headers.get('content-type'));
+      const stored = served === 'mp3' ? bytes : await transcodeToMp3(bytes);
+      const name = `${entry.slug}-${entry.language}.mp3`;
+      await writeFile(join(OUT_DIR, name), stored);
 
       const fresh: CachedTrack = {
         audioUrl: `/cache/${name}`,

@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 from rhythm.service.wire import AnalysisFn, Taxonomy
 
 if TYPE_CHECKING:
-    from rhythm.classify import RhythmClassifier
+    from rhythm.head import AnyHead
 
 logger = logging.getLogger("rhythm.service.warmup")
 
@@ -42,8 +42,10 @@ logger = logging.getLogger("rhythm.service.warmup")
 TAXONOMY_PATH_ENV = "RHYTHM_TAXONOMY_PATH"
 EMIT_COMMAND = "pnpm --filter @repo/core schema:emit"
 
-# Where train_head.py's output is expected to be. Overridable because the file
-# is produced by a training run that may not have happened on this machine.
+# Where a trained head is expected to be. Overridable because the file is
+# produced by a training run that may not have happened on this machine. The
+# v2 head written by train/train_real.py wins over the legacy v1 head.joblib
+# when both exist; the legacy file is never overwritten or deleted.
 HEAD_PATH_ENV = "RHYTHM_HEAD_PATH"
 
 # Resolved from __file__, never the cwd: the service is started from whatever
@@ -52,7 +54,8 @@ HEAD_PATH_ENV = "RHYTHM_HEAD_PATH"
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _SERVICE_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TAXONOMY_PATH = _REPO_ROOT / "packages" / "core" / "schema" / "taxonomy.json"
-DEFAULT_HEAD_PATH = _SERVICE_ROOT / "train" / "head.joblib"
+DEFAULT_HEAD_PATH = _SERVICE_ROOT / "train" / "rhythm-head.joblib"
+LEGACY_HEAD_PATH = _SERVICE_ROOT / "train" / "head.joblib"
 
 # Long enough to be a real analysis and short enough not to dominate startup.
 # 20s at 120bpm in 4/4 gives 40 beats and 10 bars - past MIN_GAPS_FOR_TEMPO and
@@ -117,11 +120,20 @@ def load_taxonomy() -> list[dict[str, str]]:
 
 def head_path() -> Path:
     override = os.environ.get(HEAD_PATH_ENV)
-    return Path(override) if override else DEFAULT_HEAD_PATH
+    if override:
+        return Path(override)
+    return DEFAULT_HEAD_PATH if DEFAULT_HEAD_PATH.exists() else LEGACY_HEAD_PATH
+
+
+def load_head_file(path: Path) -> AnyHead:
+    """Indirection over rhythm.head.load_head_file, so tests can stub one seam."""
+    from rhythm.head import load_head_file as read
+
+    return read(path)
 
 
 @lru_cache(maxsize=1)
-def load_head() -> RhythmClassifier | None:
+def load_head() -> AnyHead | None:
     """The trained classifier head, or None to name rhythms zero-shot instead.
 
     Cached for the same reason rhythm.embed.load_clap is: it is a process-wide
@@ -143,55 +155,97 @@ def load_head() -> RhythmClassifier | None:
         return None
 
     try:
-        from rhythm.classify import FEATURE_DIM, RhythmClassifier
+        from rhythm.head import LegacyHead, RhythmHead
 
-        head = RhythmClassifier.load(path)
-    except Exception:
-        logger.exception("the trained head at %s would not load; naming rhythms zero-shot", path)
-        return None
-
-    # joblib unpickles whatever was written, and what gets written by mistake is
-    # usually the report dict train_from_arrays returns rather than the model
-    # inside it. Asking now costs nothing and turns that into one line at
-    # startup instead of an AttributeError on the first upload of the demo.
-    if not callable(getattr(head.pipeline, "predict_proba", None)):
-        logger.error(
-            "the trained head at %s unpickled as %s, which cannot predict; "
-            "naming rhythms zero-shot",
-            path,
-            type(head.pipeline).__name__,
+        head = load_head_file(path)
+    except Exception as exc:
+        # The message names what the file actually held - "a dict but not a
+        # head file", "unpickled as str" - which is the one fact that tells an
+        # operator they saved the wrong object.
+        logger.exception(
+            "the trained head at %s would not load (%s); naming rhythms zero-shot", path, exc
         )
         return None
 
-    # The analyser only ever builds the full concatenated feature vector, so a
-    # head fitted on one of train/evaluate.py's ablations is a different width
-    # and would raise on every single upload. One line here beats that.
-    width = getattr(head.pipeline, "n_features_in_", None)
-    if width != FEATURE_DIM:
-        logger.error(
-            "the trained head at %s reads %s features, not the %d this analyser builds; "
-            "naming rhythms zero-shot",
-            path,
-            width,
-            FEATURE_DIM,
-        )
-        return None
+    if isinstance(head, RhythmHead):
+        from rhythm.rhythm_features import FEATURE_VERSION
 
-    logger.info("naming rhythms with the trained head at %s", path)
-    return head
+        # A head fitted on a different rhythm-feature layout would score every
+        # upload against the wrong columns. Refuse it once, here.
+        if "rhythm" in head.feature_blocks and head.feature_version != FEATURE_VERSION:
+            logger.error(
+                "the trained head at %s was fitted on rhythm features %s, but this analyser "
+                "builds %s; naming rhythms zero-shot",
+                path,
+                head.feature_version,
+                FEATURE_VERSION,
+            )
+            return None
+        logger.info("naming rhythms with the trained head at %s (%s)", path, head.description)
+        return head
+
+    if isinstance(head, LegacyHead):
+        from rhythm.classify import FEATURE_DIM
+
+        # The legacy head reads the full 716-d concatenated vector. A head fitted
+        # on one of train/evaluate.py's ablations is a different width and would
+        # raise on every single upload. One line here beats that.
+        width = getattr(head.pipeline, "n_features_in_", None)
+        if width != FEATURE_DIM:
+            logger.error(
+                "the trained head at %s reads %s features, not the %d this analyser builds; "
+                "naming rhythms zero-shot",
+                path,
+                width,
+                FEATURE_DIM,
+            )
+            return None
+        logger.info("naming rhythms with the legacy trained head at %s (candidates only)", path)
+        return head
+
+    return None
+
+
+def naming_identity() -> str:
+    """What answers the naming question, as a short stable string.
+
+    Part of every cached profile's key: swapping the head must not keep serving
+    labels the previous model chose for identical bytes.
+    """
+    head = load_head()
+    return "zero-shot" if head is None else f"head:{head.model_id}"
 
 
 def naming_path_detail() -> str:
-    """One sentence saying which of the two naming paths is live.
+    """One sentence saying which naming path is live, and how far it may go.
 
     Published on /readyz so the operator can tell which one answered without
     reading back through the log. It is worth publishing because the fallback is
     silent by design: a head that failed to load leaves a service that starts,
     answers and names rhythms - just not with the model somebody trained.
     """
-    if load_head() is None:
+    head = load_head()
+    if head is None:
         return f"Naming rhythms zero-shot; no usable trained head at {head_path()}."
-    return f"Naming rhythms with the trained head at {head_path()}."
+
+    # Imported only once a head has loaded, which has already paid for numpy: a
+    # service with no head must not import it just to say so (see load_head).
+    from rhythm.head import LegacyHead
+
+    if isinstance(head, LegacyHead):
+        return (
+            f"Naming rhythms with the legacy trained head at {head_path()}: generated-audio "
+            "MLP, uncalibrated, so it suggests candidates and never asserts a name."
+        )
+    scope = (
+        "names a family when its thresholds pass"
+        if head.assert_names
+        else "suggests candidates only, because it was trained on labels nobody has verified"
+    )
+    return (
+        f"Naming rhythms with the trained head at {head_path()} ({head.description}); "
+        f"it {scope}."
+    )
 
 
 def click_track_wav(

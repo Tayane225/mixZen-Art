@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from rhythm.models import Meter, RhythmProfile, Wire
+from rhythm.models import Meter, MeterBasis, RhythmProfile, Wire
 
 # Mirror of packages/core/src/schemas.ts JobErrorCode. Values, not a free
 # string: the web app turns each of these into different words for the user,
@@ -79,6 +79,10 @@ class BeatsEvent(Wire):
     # deliberately NOT a RhythmProfile field: that model is mirrored in Zod with
     # extra="forbid", and adding a field on one side only is schema drift.
     meter_measured: bool
+    # How the meter was arrived at: a plain count of beats per bar, or a
+    # refinement from uneven beat lengths (additive) or triplet subdivision
+    # (compound). The UI says which, so an inference is never shown as a count.
+    meter_basis: MeterBasis = "pulse-count"
 
 
 class GrooveEvent(Wire):

@@ -3,6 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 
 import { DEFAULT_SPACE } from '../generation/zerogpu.ts';
+import { MIRROR_SPACE } from '../generation/mirror.ts';
+import { fetchWithRetry } from '../generation/transport.ts';
 import { insertListing, readProvenance } from './store.ts';
 import {
   CURRENCIES,
@@ -28,7 +30,7 @@ import {
  * The largest thing this app can honestly produce is a four-minute WAV, which
  * is about 40 MB. Past this the response is not a track we asked for.
  */
-const MAX_AUDIO_BYTES = 48 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 48 * 1024 * 1024;
 
 /** Under public/, so the copy is served by the same static handler as the cache. */
 const AUDIO_DIR = 'market';
@@ -38,7 +40,8 @@ const AUDIO_DIR = 'market';
  * are already made by the time we get here; this is a file transfer, and one
  * that stalls for half a minute is not going to finish.
  */
-const DOWNLOAD_TIMEOUT_MS = 30_000;
+/** A 48 MB cap at a slow 0.5 MB/s still fits: the deadline is the file, not the link. */
+const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 /**
  * File extension per content type. mp3 is the fallback because it is what both
@@ -84,7 +87,7 @@ export interface PublishOptions {
   allowedHosts?: readonly string[];
 }
 
-interface Audio {
+export interface Audio {
   bytes: Uint8Array;
   extension: string;
 }
@@ -163,7 +166,7 @@ export async function publish(
  * two cores waiting on the other request to be scheduled. The file is right
  * there.
  */
-async function readLocalAudio(path: string, publicDir: string, cap: number): Promise<Audio> {
+export async function readLocalAudio(path: string, publicDir: string, cap: number): Promise<Audio> {
   const root = resolve(publicDir);
   // A stored audioUrl may carry a cache-buster; the file name is the part before it.
   const clean = path.split(/[?#]/)[0] ?? '';
@@ -175,7 +178,9 @@ async function readLocalAudio(path: string, publicDir: string, cap: number): Pro
 
   let bytes: Uint8Array;
   try {
-    bytes = await readFile(file);
+    // A served audio file, checked above to sit under public/: runtime data,
+    // not something to trace into the build.
+    bytes = await readFile(/* turbopackIgnore: true */ file);
   } catch (cause) {
     throw new PublishRejected(
       `The track could not be saved: nothing readable at ${clean}. ${reason(cause)}`,
@@ -192,14 +197,19 @@ async function readLocalAudio(path: string, publicDir: string, cap: number): Pro
   return { bytes, extension: extensionFromPath(clean) };
 }
 
-async function downloadAudio(url: string, get: typeof globalThis.fetch, cap: number): Promise<Audio> {
+export async function downloadAudio(url: string, get: typeof globalThis.fetch, cap: number): Promise<Audio> {
   let response: Response;
   try {
-    response = await get(url, {
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-      // Once, now, and never again — the copy is the point of publishing.
-      cache: 'no-store',
-    });
+    // One retry, because the connect timeouts this machine sees are transient:
+    // the same URL that times out once answers in a second on the next attempt.
+    // Sharing one signal keeps both attempts inside one deadline.
+    // Once, now, and never again — the copy is the point of publishing.
+    response = await fetchWithRetry(
+      url,
+      { cache: 'no-store' },
+      AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      get,
+    );
   } catch (cause) {
     throw new PublishRejected(
       `The track could not be saved: ${url} did not answer. ${reason(cause)}`,
@@ -228,7 +238,37 @@ async function downloadAudio(url: string, get: typeof globalThis.fetch, cap: num
     throw new PublishRejected(`The track could not be saved: ${url} answered with an empty body.`);
   }
 
-  return { bytes, extension: extensionFor(response.headers.get('content-type')) };
+  // A Space serving a file through Gradio says `application/octet-stream` and
+  // nothing more, so the bytes are the only statement of format available.
+  return { bytes, extension: audioExtension(bytes, response.headers.get('content-type')) };
+}
+
+/**
+ * The extension to store audio under: what the response claims, else what the
+ * bytes are, else mp3 — the format the canonical Space has always sent.
+ *
+ * Trusting a header over the file is normally right — the tests above pin that
+ * — but "octet-stream" is not a claim, and naming a WAV `.mp3` reaches a
+ * browser as audio/mpeg and a video encoder as the wrong container.
+ */
+export function audioExtension(bytes: Uint8Array, contentType: string | null): string {
+  return extensionFor(contentType) ?? extensionFromBytes(bytes) ?? DEFAULT_EXTENSION;
+}
+
+/** The format the first bytes actually are, or null when they are none we know. */
+function extensionFromBytes(bytes: Uint8Array): string | null {
+  const head = (start: number, end: number): string =>
+    String.fromCharCode(...bytes.slice(start, end));
+
+  if (head(0, 4) === 'RIFF' && head(8, 12) === 'WAVE') return 'wav';
+  if (head(0, 4) === 'fLaC') return 'flac';
+  if (head(0, 4) === 'OggS') return 'ogg';
+  if (head(4, 8) === 'ftyp') return 'm4a';
+  if (head(0, 3) === 'ID3') return 'mp3';
+  // An MPEG frame sync: eleven set bits in the first two bytes.
+  if (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0) return 'mp3';
+
+  return null;
 }
 
 /**
@@ -267,10 +307,11 @@ async function readCapped(
   return Buffer.concat(chunks, total);
 }
 
-function extensionFor(contentType: string | null): string {
+/** The extension a response's own type claims, or null when it claims nothing. */
+function extensionFor(contentType: string | null): string | null {
   const type = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
 
-  return EXTENSIONS.get(type) ?? DEFAULT_EXTENSION;
+  return EXTENSIONS.get(type) ?? null;
 }
 
 function extensionFromPath(path: string): string {
@@ -279,7 +320,7 @@ function extensionFromPath(path: string): string {
   return KNOWN_EXTENSIONS.has(extension) ? extension : DEFAULT_EXTENSION;
 }
 
-function readSource(sourceUrl: string, allowedHosts: ReadonlySet<string>): Source {
+export function readSource(sourceUrl: string, allowedHosts: ReadonlySet<string>): Source {
   const value = typeof sourceUrl === 'string' ? sourceUrl.trim() : '';
   if (value === '') throw new PublishRejected('There is no track to publish.');
 
@@ -321,14 +362,14 @@ function readSource(sourceUrl: string, allowedHosts: ReadonlySet<string>): Sourc
 
 /**
  * The remote hosts a publish may fetch from. Derived from where the app
- * actually generates — the built-in Space and MIXZEN_SPACE_URL when set — so
+ * actually generates — both built-in Spaces plus MIXZEN_SPACE_URL when set — so
  * the allowlist cannot drift from the generator. Tests inject their own.
  */
-function allowedRemoteHosts(explicit?: readonly string[]): ReadonlySet<string> {
+export function allowedRemoteHosts(explicit?: readonly string[]): ReadonlySet<string> {
   if (explicit) return new Set(explicit.map((h) => h.toLowerCase()));
 
   const hosts = new Set<string>();
-  for (const raw of [DEFAULT_SPACE, process.env['MIXZEN_SPACE_URL']]) {
+  for (const raw of [DEFAULT_SPACE, MIRROR_SPACE, process.env['MIXZEN_SPACE_URL']]) {
     if (!raw) continue;
     try {
       hosts.add(new URL(raw).host.toLowerCase());
@@ -364,7 +405,7 @@ function isPrivateHost(hostname: string): boolean {
   return false;
 }
 
-function requiredText(value: unknown, what: string, cap: number): string {
+export function requiredText(value: unknown, what: string, cap: number): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
 
   if (trimmed === '') throw new PublishRejected(`${what} is required.`);
@@ -379,7 +420,7 @@ function requiredText(value: unknown, what: string, cap: number): string {
   return trimmed;
 }
 
-function readCurrency(value: unknown): string {
+export function readCurrency(value: unknown): string {
   // Upper-cased first: ISO 4217 is conventionally upper case, and refusing
   // "gbp" mid-demonstration would be pedantry rather than a check.
   const code = (typeof value === 'string' ? value : '').trim().toUpperCase();
@@ -393,7 +434,7 @@ function readCurrency(value: unknown): string {
   return code;
 }
 
-function readPrice(value: unknown): number | null {
+export function readPrice(value: unknown): number | null {
   if (value === null || value === undefined) return null;
 
   if (typeof value !== 'number' || !Number.isFinite(value)) {

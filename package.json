@@ -8,13 +8,14 @@
   "scripts": {
     "check-types": "turbo run check-types",
     "test": "turbo run test",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && uv run ruff check services --extend-exclude \"*.ipynb\"",
     "dev": "pnpm --filter web dev",
     "analyser": "uv run python -m rhythm.service",
     "preflight": "node scripts/preflight.mjs",
     "prewarm": "pnpm --filter web prewarm",
     "seed-market": "pnpm --filter web seed-market",
-    "rehearse": "pnpm prewarm && pnpm seed-market"
+    "rehearse": "pnpm prewarm && pnpm seed-market",
+    "test:python": "uv run pytest"
   },
   "devDependencies": {
     "turbo": "2.10.12",

@@ -128,6 +128,32 @@ def score_holdout(measured: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+class ContaminatedHoldoutError(RuntimeError):
+    """The head under test was trained on this corpus, so this is not a holdout."""
+
+
+def refuse_contaminated(head: object) -> None:
+    """Refuse to score a head on the recordings it was trained on.
+
+    Since November 2026 train/train_real.py fits the second-generation head on
+    this corpus, evaluating it by nested leave-one-group-out instead. Scoring
+    that head here would grade it on its own training data and produce exactly
+    the kind of figure this harness exists to prevent. Its model card records
+    `trainedOn`; a legacy head (fitted on generated audio) has no card and may
+    still be scored here.
+    """
+    from rhythm.head import RhythmHead
+
+    if isinstance(head, RhythmHead) and "trainedOn" in head.card:
+        raise ContaminatedHoldoutError(
+            "The trained head was fitted by train/train_real.py on recordings from this "
+            "corpus, so scoring it here would grade it on its own training data. Its "
+            "held-out figures are the nested estimates in eval/reports/. Point "
+            "RHYTHM_HEAD_PATH at a head not trained on this corpus, or at a missing file "
+            "to measure zero-shot."
+        )
+
+
 def run_holdout(
     manifest: Path, audio_root: Path, out_report: Path, *, generated_on: str
 ) -> dict[str, Any]:
@@ -148,6 +174,7 @@ def run_holdout(
     # did. namingPath goes in the report because two runs with identical
     # numbers and different naming paths would otherwise be indistinguishable.
     head = load_head()
+    refuse_contaminated(head)
 
     taxonomy = _json.loads((audio_root / "taxonomy.json").read_text(encoding="utf-8"))
 

@@ -104,6 +104,31 @@ both columns empty, because nobody has tapped along to any of them yet.
 Do not fill this set with material the classifier was trained on. The whole
 point is that it has never been seen.
 
+### Since November 2026: this corpus also trains the second-generation head
+
+`train/train_real.py` fits a head on these recordings, because there is no
+other licensed real music to learn from. It keeps the held-out promise the
+only way it can with one corpus: **nested leave-one-group-out**. Every figure
+it reports for a recording comes from a model — and a model *choice* — that
+never saw that recording's artist or ensemble. Those nested figures, in
+`eval/reports/`, are the head's held-out results.
+
+The head it deploys is then fitted on every usable row, so it has seen them
+all. `run_holdout` therefore **refuses** to score a head whose model card says
+it was trained here (`ContaminatedHoldoutError`) instead of grading it on its
+own training data. It still scores zero-shot and the legacy head, which were
+not.
+
+New columns record what the audit and a listener established: `labelStatus`
+(`unverified`, `suspect`, `verified`, `rejected`), `labelNotes`, `verifiedBy`,
+`verifiedOn`, `secondarySlug`, `group` (the independent unit for splitting —
+an artist or ensemble), `collection`, `creator` and `origin` (always `real`;
+generated audio never enters this file). `python -m eval.audit_labels` derives
+statuses and groups from metadata and can only ever mark a row suspect;
+`python -m eval.verify_labels` is the listening session that can mark it
+verified. `--labels verified` is `train_real`'s default and the only setting
+whose figures could be called accuracy.
+
 ## Methodology
 
 This corpus is real recorded music under licences that permit excerpting, with

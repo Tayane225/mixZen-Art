@@ -194,12 +194,141 @@ export const SEED_TAXONOMY: readonly TaxonomyEntry[] = [
 ];
 
 /**
- * Find a taxonomy entry from a user-typed or wire-format name.
+ * Contemporary production styles, kept separate from the measurable seed
+ * taxonomy.
+ *
+ * The twenty families above are the classifier's vocabulary: every one has a
+ * description trained against, a corpus search term, and a place in the eval
+ * report. Rap and R&B have none of that. Adding them to `SEED_TAXONOMY` would
+ * silently claim the zero-shot encoder had been calibrated for them and would
+ * break the eval corpus coverage check.
+ *
+ * They are still useful as generation briefs, so they live here and are merged
+ * into `STUDIO_STYLES` for the picker, caption and video palette. The model
+ * gets the same sound-first description a rhythm family gets; it simply was not
+ * asked to classify one.
+ */
+export const GENRE_PRESETS: readonly TaxonomyEntry[] = [
+  {
+    slug: 'hip-hop',
+    displayName: 'Hip-hop / Rap',
+    region: 'Global contemporary',
+    description:
+      'Rap production with a heavy kick and backbeat snare, sparse syncopated hi-hats, sampled horn or piano loops and a prominent low bass line.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [70, 100],
+  },
+  {
+    slug: 'trap',
+    displayName: 'Trap',
+    region: 'Global contemporary',
+    description:
+      'Southern rap-derived club groove with booming 808 bass, rapid rolling hi-hat triplets, hard sparse snares and dark minor-key synth melodies.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [130, 160],
+  },
+  {
+    slug: 'rnb',
+    displayName: 'R&B',
+    region: 'Global contemporary',
+    description:
+      'Contemporary rhythm-and-blues with a slow syncopated kick, finger-snap or rimshot backbeat, warm electric piano, smooth bass and layered close-harmony vocals.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [60, 100],
+  },
+  {
+    slug: 'afrobeats',
+    displayName: 'Afrobeats',
+    region: 'West Africa and global',
+    description:
+      'Modern West African pop groove with a rolling kick and log-drum pattern, light shakers, bright guitar licks and catchy call-and-response vocals.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [100, 120],
+  },
+  {
+    slug: 'dancehall',
+    displayName: 'Dancehall',
+    region: 'Caribbean and global',
+    description:
+      'Jamaican dancehall riddim with a sparse hard kick, sharp snare or clap on the backbeat, fast dembow-style hi-hats and a deep bouncing bass.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [90, 110],
+  },
+  {
+    slug: 'reggaeton',
+    displayName: 'Reggaeton',
+    region: 'Caribbean and Latin America',
+    description:
+      'Latin club groove built on the dembow rhythm, with a steady kick, snare on the third pulse, syncopated bass and bright plucked synth hooks.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [88, 100],
+  },
+  {
+    slug: 'house',
+    displayName: 'House',
+    region: 'Global club',
+    description:
+      'Four-on-the-floor club groove with a deep kick, offbeat open hi-hats, warm chord stabs, hand percussion and a rolling bassline.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [118, 130],
+  },
+  {
+    slug: 'techno',
+    displayName: 'Techno',
+    region: 'Global club',
+    description:
+      'Driving electronic club groove with a relentless four-on-the-floor kick, metallic percussion, hypnotic arpeggios and dark industrial synth textures.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [125, 150],
+  },
+  {
+    slug: 'drum-and-bass',
+    displayName: 'Drum and bass',
+    region: 'Global club',
+    description:
+      'Fast breakbeat-driven electronic groove with chopped Amen-style drums, a deep sub-bass, rapid hi-hats and tense atmospheric pads.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [160, 180],
+  },
+  {
+    slug: 'pop',
+    displayName: 'Pop',
+    region: 'Global contemporary',
+    description:
+      'Radio-facing pop production with a clean four-beat pulse, bright synth or guitar hooks, layered chorus vocals and a compact verse-chorus structure.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [95, 130],
+  },
+  {
+    slug: 'rock',
+    displayName: 'Rock',
+    region: 'Global contemporary',
+    description:
+      'Guitar-led rock groove with a live drum kit, backbeat snare, overdriven power chords, driving bass and an anthemic chorus.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [100, 150],
+  },
+  {
+    slug: 'gospel',
+    displayName: 'Gospel',
+    region: 'Global contemporary',
+    description:
+      'Uplifting gospel groove with a heavy backbeat, Hammond organ or piano, walking bass, clapping congregation and soaring multi-part vocals.',
+    typicalMeter: '4/4',
+    typicalTempoRange: [70, 110],
+  },
+];
+
+/** Everything the studio can brief: measured families first, presets after. */
+export const STUDIO_STYLES: readonly TaxonomyEntry[] = [...SEED_TAXONOMY, ...GENRE_PRESETS];
+
+/**
+ * Find a studio style from a user-typed or wire-format name.
  *
  * Exact slugs keep working, and so do display names — plus the spellings
  * people actually type: accents dropped (`coupe decale`), separators mixed
- * (`coupe_decale`), a bare genre word (`reggae`, `ragga`, `ragae`), and the
- * French name with its accents (`coupé-décalé`). Without this, `ragae`
+ * (`coupe_decale`), a bare genre word (`reggae`, `ragga`, `ragae`, `rap`), and
+ * the French name with its accents (`coupé-décalé`). Without this, `ragae`
  * matches nothing and the request falls through to an unnamed tempo-only
  * caption, which is how one dance groove comes back wearing another's clothes.
  */
@@ -218,6 +347,29 @@ const FAMILY_ALIASES: Readonly<Record<string, string>> = {
   coupe: 'coupe-decale',
   coupedecale: 'coupe-decale',
   coupe_decale: 'coupe-decale',
+  // Contemporary presets: what people type in the prompt or API.
+  rap: 'hip-hop',
+  hiphop: 'hip-hop',
+  'hip hop': 'hip-hop',
+  'r&b': 'rnb',
+  rb: 'rnb',
+  rnb: 'rnb',
+  randb: 'rnb',
+  'r and b': 'rnb',
+  'r-and-b': 'rnb',
+  'rhythm and blues': 'rnb',
+  'rhythm-and-blues': 'rnb',
+  'rhythm & blues': 'rnb',
+  'afro beats': 'afrobeats',
+  'afro-beats': 'afrobeats',
+  'dance hall': 'dancehall',
+  'dance-hall': 'dancehall',
+  dnb: 'drum-and-bass',
+  'd&b': 'drum-and-bass',
+  'drum n bass': 'drum-and-bass',
+  'drum-n-bass': 'drum-and-bass',
+  'drum & bass': 'drum-and-bass',
+  'drum bass': 'drum-and-bass',
 };
 
 function slugifyName(value: string): string {
@@ -238,19 +390,19 @@ export function resolveFamily(name: string | null | undefined): TaxonomyEntry | 
   const slugified = slugifyName(name);
 
   const direct =
-    SEED_TAXONOMY.find((entry) => entry.slug === key) ??
-    SEED_TAXONOMY.find((entry) => entry.displayName.toLowerCase() === key) ??
+    STUDIO_STYLES.find((entry) => entry.slug === key) ??
+    STUDIO_STYLES.find((entry) => entry.displayName.toLowerCase() === key) ??
     null;
   if (direct) return direct;
 
   const aliasSlug = FAMILY_ALIASES[key] ?? FAMILY_ALIASES[slugified];
   if (aliasSlug) {
-    return SEED_TAXONOMY.find((entry) => entry.slug === aliasSlug) ?? null;
+    return STUDIO_STYLES.find((entry) => entry.slug === aliasSlug) ?? null;
   }
 
   return (
-    SEED_TAXONOMY.find((entry) => slugifyName(entry.slug) === slugified) ??
-    SEED_TAXONOMY.find((entry) => slugifyName(entry.displayName) === slugified) ??
+    STUDIO_STYLES.find((entry) => slugifyName(entry.slug) === slugified) ??
+    STUDIO_STYLES.find((entry) => slugifyName(entry.displayName) === slugified) ??
     null
   );
 }

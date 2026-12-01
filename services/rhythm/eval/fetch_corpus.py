@@ -230,6 +230,51 @@ class AudioFile:
     size: int
 
 
+#: Public-domain dedications and marks. On a commercially released record these
+#: are almost never the uploader's to make.
+_PUBLIC_DOMAIN_IDS = frozenset({"CC0-1.0", "PDM-1.0", "public-domain"})
+#: Recording years at the start of an item name, as archive uploads of old
+#: commercial records are usually titled ("1955-a-historia-do-nordeste...").
+_RELEASE_YEAR = re.compile(r"^\s*(19\d{2}|200\d)(?:\D|$)")
+_SPEECH_WORDS = ("interview", "podcast", "lecture", "talk", "documentary", "news", "radio show")
+#: A website's name in the item name: a promo or aggregator re-upload, whose
+#: uploader is rarely the rights holder of the recording.
+_WEBSITE = re.compile(r"www\.|\.(?:com|net|org|app|info|biz)(?:\W|$)")
+#: A date-stamped identifier (show_20260504) is the shape of a broadcast or
+#: podcast episode, which usually plays other people's records.
+_BROADCAST = re.compile(r"[_-](?:19|20)\d{4}(?:\d{2})?$")
+
+
+def implausible(hit: SearchHit) -> str | None:
+    """Why an item must not enter the corpus despite passing the licence filter.
+
+    The licence filter checks that a licence URL is one we accept; it cannot
+    check that the uploader had the right to grant it. Two patterns are refused
+    outright because the claim is implausible on its face, and one because the
+    item is not music at all:
+
+    - a public-domain dedication or mark on an item titled with a pre-2000
+      recording year: an old commercial record, which the uploader cannot
+      release into the public domain;
+    - speech: an interview or talk ABOUT a genre is not a recording OF it.
+    """
+    name = f"{hit.identifier} {hit.title}".lower()
+    if hit.licence.identifier in _PUBLIC_DOMAIN_IDS and (
+        _RELEASE_YEAR.match(hit.identifier) or _RELEASE_YEAR.match(hit.title)
+    ):
+        return "public-domain claim on what looks like an old commercial release"
+    if hit.licence.identifier in _PUBLIC_DOMAIN_IDS and _BROADCAST.search(hit.identifier):
+        return "public-domain claim on a date-stamped, broadcast-style upload"
+    if hit.licence.identifier in _PUBLIC_DOMAIN_IDS and "remaster" in name:
+        return "public-domain claim on a remastered release"
+    for word in _SPEECH_WORDS:
+        if re.search(rf"(?<![a-z]){re.escape(word)}", name):
+            return f"speech, not music ('{word}')"
+    if _WEBSITE.search(name):
+        return "uploaded under a website's name; ownership of the recording is unclear"
+    return None
+
+
 def http_get(url: str, *, timeout: float = 120.0, attempts: int = 3) -> bytes:
     """GET `url`, retrying a few times before giving up.
 
@@ -267,16 +312,24 @@ def _text(value: object) -> str:
     return ""
 
 
-def search_subject(subject: str, *, fetch: Fetcher, rows: int = SEARCH_ROWS) -> list[SearchHit]:
-    """Items tagged `subject` whose licence is on the accept list.
+def search_subject(
+    subject: str, *, fetch: Fetcher, rows: int = SEARCH_ROWS, field: str = "subject"
+) -> list[SearchHit]:
+    """Items whose `field` (subject tag, or title) names `subject`, with a usable licence.
 
     `licenseurl:[* TO *]` drops the majority of the archive's audio, which
     carries no licence field at all and so cannot be used here whatever it is.
     The accept list is applied to what comes back rather than expressed in the
     query: a Solr wildcard over a URL field is not something to trust a
     licensing decision to.
+
+    `field="title"` widens the search for families that uploaders rarely tag
+    but do name in titles; the evidence recorded on the row says which field
+    matched, so a title match is never mistaken for a subject tag.
     """
-    query = f'mediatype:audio AND licenseurl:[* TO *] AND subject:"{subject}"'
+    if field not in {"subject", "title"}:
+        raise ValueError(f"search_subject: cannot search field {field!r}")
+    query = f'mediatype:audio AND licenseurl:[* TO *] AND {field}:"{subject}"'
     url = (
         f"{SEARCH_ENDPOINT}?"
         + urllib.parse.urlencode({"q": query, "rows": rows, "output": "json"})
@@ -284,11 +337,12 @@ def search_subject(subject: str, *, fetch: Fetcher, rows: int = SEARCH_ROWS) -> 
     )
 
     hits: list[SearchHit] = []
+    evidence = subject if field == "subject" else f"title:{subject}"
     for doc in _docs(json.loads(fetch(url))):
         licence = classify_licence(_text(doc.get("licenseurl")))
         identifier = _text(doc.get("identifier"))
         if licence is not None and identifier:
-            hits.append(SearchHit(identifier, _text(doc.get("title")), licence, subject))
+            hits.append(SearchHit(identifier, _text(doc.get("title")), licence, evidence))
     return hits
 
 
@@ -442,6 +496,7 @@ def fetch_family(
     fetch: Fetcher,
     taken: set[str],
     dry_run: bool,
+    fields: Sequence[str] = ("subject",),
 ) -> list[CorpusClip]:
     """Fetch up to `wanted` clips for one family, skipping anything already taken.
 
@@ -450,14 +505,16 @@ def fetch_family(
     guarantee one of them wrong.
     """
     clips: list[CorpusClip] = []
+    seen_titles: set[str] = set()
 
-    for subject in FAMILY_SEARCH_TERMS[slug]:
+    searches = [(subject, field) for field in fields for subject in FAMILY_SEARCH_TERMS[slug]]
+    for subject, field in searches:
         if len(clips) >= wanted:
             break
         try:
-            hits = search_subject(subject, fetch=fetch)
+            hits = search_subject(subject, fetch=fetch, field=field)
         except (FetchError, json.JSONDecodeError) as exc:
-            print(f"  search {subject!r} failed: {exc}", flush=True)
+            print(f"  search {field}:{subject!r} failed: {exc}", flush=True)
             continue
 
         for hit in hits:
@@ -466,6 +523,14 @@ def fetch_family(
             if hit.identifier in taken:
                 continue
             taken.add(hit.identifier)
+            reason = implausible(hit)
+            title_key = re.sub(r"\W+", " ", hit.title.lower()).strip()
+            if reason is None and title_key and title_key in seen_titles:
+                reason = "same title as an item already taken (a duplicate upload)"
+            if reason is not None:
+                print(f"  skipped {hit.identifier}: {reason}", flush=True)
+                continue
+            seen_titles.add(title_key)
 
             time.sleep(REQUEST_PAUSE_SEC)
             try:
@@ -551,6 +616,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="search and filter licences, download nothing, write nothing",
     )
+    parser.add_argument(
+        "--search-titles",
+        action="store_true",
+        help="after subject tags, also search item titles (recorded as title:<term> evidence)",
+    )
     args = parser.parse_args(argv)
 
     slugs = taxonomy_slugs(args.taxonomy)
@@ -568,18 +638,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"not taxonomy families: {', '.join(unknown)}", file=sys.stderr)
         return 1
 
-    taken: set[str] = set()
+    from eval.corpus import CorpusRow, merge_rows, read_manifest
+    from eval.corpus import write_manifest as write_rows
+
+    existing = read_manifest(args.manifest) if args.manifest.exists() else []
+    # Items already in the manifest are taken: a re-run must not file the same
+    # recording twice, under the same or another family.
+    taken: set[str] = {row.identifier for row in existing}
+    already = {row.slug: sum(r.slug == row.slug for r in existing) for row in existing}
+    fields = ("subject", "title") if args.search_titles else ("subject",)
     clips: list[CorpusClip] = []
     for slug in wanted:
-        print(f"{slug}:", flush=True)
+        need = max(0, args.per_family - already.get(slug, 0))
+        print(f"{slug}: have {already.get(slug, 0)}, fetching up to {need}", flush=True)
+        if need == 0:
+            continue
         clips.extend(
             fetch_family(
                 slug,
                 corpus=args.corpus,
-                wanted=args.per_family,
+                wanted=need,
                 fetch=http_get,
                 taken=taken,
                 dry_run=args.dry_run,
+                fields=fields,
             )
         )
 
@@ -593,9 +675,28 @@ def main(argv: list[str] | None = None) -> int:
         print("dry run: manifest not written")
         return 0
 
-    write_manifest(clips, args.manifest)
-    print(f"wrote {args.manifest}")
-    print("trueBpm and trueMeter are empty on every row: no one has verified these by ear yet")
+    # MERGED into the existing manifest, never rewritten from this run alone:
+    # fetching one family used to discard every other family's rows, and with
+    # them any listening verdicts recorded there.
+    incoming = [
+        CorpusRow(
+            path=c.path,
+            slug=c.slug,
+            licence=c.licence,
+            sourceUrl=c.source_url,
+            licenceUrl=c.licence_url,
+            slugEvidence=c.slug_evidence,
+            title=c.title,
+            sha256=c.sha256,
+        )
+        for c in clips
+    ]
+    write_rows(merge_rows(existing, incoming), args.manifest)
+    print(f"wrote {args.manifest} ({len(incoming)} new or refreshed row(s))")
+    print(
+        "New rows are labelStatus=unverified: run `python -m eval.audit_labels`, "
+        "then verify by ear."
+    )
     return 0
 
 

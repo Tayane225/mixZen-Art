@@ -1,134 +1,47 @@
+import { randomUUID } from 'node:crypto';
+
 import { NextResponse } from 'next/server';
 
 import { resolveFamily } from '@repo/core/taxonomy.ts';
 import { ACE_STEP_VOCAL_LANGUAGES } from '@repo/core/languages.ts';
 import { captionFrom, MIN_LABEL_CONFIDENCE } from '@repo/core/caption.ts';
+import { feltPulsesPerBar } from '@repo/core/meter.ts';
 import { resolveTempoOctave, usableTempo } from '@repo/core/tempo.ts';
 import { RhythmProfile } from '@repo/core/schemas.ts';
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
 import { createCacheBackend } from '../../../lib/generation/cache.ts';
-import { generateLayered } from '../../../lib/generation/layered.ts';
+import { generateLayeredWithReasons, generationBudgetMs } from '../../../lib/generation/layered.ts';
+import { createMirrorBackend } from '../../../lib/generation/mirror.ts';
 import { createZeroGpuBackend } from '../../../lib/generation/zerogpu.ts';
-import { GenerationUnavailable, type GenerationRequest } from '../../../lib/generation/types.ts';
+import {
+  GenerationUnavailable,
+  type GeneratedTrack,
+  type GenerationRequest,
+} from '../../../lib/generation/types.ts';
+import { clientKey, preflight, reply } from '../../../lib/http.ts';
+import { creatorCookie, identify } from '../../../lib/identity.ts';
+import { signedMediaUrl } from '../../../lib/media.ts';
+import { rateLimit } from '../../../lib/ratelimit.ts';
+import { storeSongAudio } from '../../../lib/songs/audio.ts';
+import { insertSong, setSongAudio, type Song } from '../../../lib/songs/store.ts';
 
 export const runtime = 'nodejs';
-/** Generation runs to 45s per layer; the route needs room for both. */
-export const maxDuration = 120;
+/**
+ * Three layers, two of them live. The deadline below, not the sum of the
+ * per-backend budgets, is what keeps this inside the platform limit.
+ */
+export const maxDuration = 300;
 
 const DEFAULT_DURATION_SEC = 60;
 const MAX_LYRICS_CHARS = 4000;
 
 /**
- * Which browser origins may call this route.
- *
- * The Expo client's WEB target is a page served from another port — 8081 in
- * development — so every call it makes is cross-origin, and the preflight is
- * where it died: OPTIONS answered 204 with no Access-Control-Allow-Origin and
- * the browser dropped the POST before sending it. Native React Native has no
- * origin on its fetch and never needed any of this. The web target exists so
- * the app can be shown in a browser when no handset is to hand.
- *
- * Never `*`, and the reason is what a POST here does rather than what it
- * returns: it spends a real ZeroGPU allowance, and the track it makes can be
- * put on a real marketplace. A wildcard hands both to any page the presenter
- * happens to have open in another tab. Loopback and the private ranges are the
- * addresses a laptop and a handset on the same venue wifi actually have, and no
- * page served over the public internet can hold one.
- *
- * What this does not do is protect the route. CORS is enforced by the browser,
- * so curl and the native app reach the POST whatever is listed here. It decides
- * which WEB PAGES may spend the quota, which is the only question an Origin
- * header can answer.
- */
-
-/** Loopback, the RFC 1918 ranges, and the link-local block picked when DHCP fails. */
-function isPrivateIpv4(host: string): boolean {
-  const parts = host.split('.');
-  if (parts.length !== 4) return false;
-  if (!parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
-
-  // Defined by the length check above; Number(undefined) is NaN, which matches
-  // none of the comparisons below, so a wrong answer is not reachable either way.
-  const first = Number(parts[0]);
-  const second = Number(parts[1]);
-
-  if (first === 127 || first === 10) return true;
-  if (first === 172 && second >= 16 && second <= 31) return true;
-  if (first === 192 && second === 168) return true;
-  return first === 169 && second === 254;
-}
-
-/** URL.hostname keeps IPv6 in its brackets: `[::1]`, `[fd3a::1]`. */
-function isPrivateIpv6(host: string): boolean {
-  if (!host.startsWith('[') || !host.endsWith(']')) return false;
-
-  // fc00::/7 is IPv6's answer to RFC 1918: routable inside one network and
-  // nowhere else. Everything else in global scope can be reached from outside.
-  // Four digits exactly, because a group whose first byte is fc or fd has no
-  // leading zero to drop — `fc::1` looks like this range and is not in it.
-  const address = host.slice(1, -1);
-  return address === '::1' || /^f[cd][0-9a-f]{2}:/.test(address);
-}
-
-function isLocalOrigin(origin: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(origin);
-  } catch {
-    // Covers the literal `null` a sandboxed iframe or a file:// page sends,
-    // along with anything else that is not a serialised origin.
-    return false;
-  }
-
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-
-  const host = url.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  return isPrivateIpv4(host) || isPrivateIpv6(host);
-}
-
-function corsHeaders(request: Request): Record<string, string> {
-  // Set even when the origin is refused. The answer depends on the Origin
-  // header, so a cache that stored the header-less one would go on serving it
-  // to an origin this route does allow.
-  const headers: Record<string, string> = { vary: 'Origin' };
-
-  const origin = request.headers.get('origin');
-  if (origin !== null && isLocalOrigin(origin)) {
-    headers['access-control-allow-origin'] = origin;
-  }
-
-  return headers;
-}
-
-/** Every answer this route gives, with the CORS headers the browser needs to read it. */
-function reply(request: Request, body: unknown, status = 200): NextResponse {
-  return NextResponse.json(body, { status, headers: corsHeaders(request) });
-}
-
-/**
- * The preflight.
- *
- * A refused origin gets the same 204 without the allow header rather than a
- * 4xx. The browser is what enforces this and it names a blocked preflight
- * precisely; a 403 from here would read in the console as the studio being
- * broken, which is the wrong thing to debug on the day.
+ * The preflight, for the Expo web target. Which origins may call, and why never
+ * `*`, is explained in lib/http.ts, which every studio route shares.
  */
 export function OPTIONS(request: Request): NextResponse {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      ...corsHeaders(request),
-      'access-control-allow-methods': 'POST, OPTIONS',
-      // The client posts `content-type: application/json`, which is not a
-      // safelisted value. That header is why there is a preflight at all.
-      'access-control-allow-headers': 'content-type',
-      // Ten minutes: one demonstration preflights once, and a change to the
-      // list above is not stuck in somebody's browser for the rest of the day.
-      'access-control-max-age': '600',
-    },
-  });
+  return preflight(request, 'POST');
 }
 
 interface Body {
@@ -174,7 +87,25 @@ function text(value: unknown, limit: number): string {
   return typeof value === 'string' ? value.trim().slice(0, limit) : '';
 }
 
+/** Generations per creator per minute: a double click is one, a stuck client is not ten. */
+const GENERATIONS_PER_MINUTE = 10;
+
 export async function POST(request: Request) {
+  const identity = identify(request);
+  const limited = rateLimit(
+    `songs:${clientKey(request, identity.issued ? null : identity.creatorId)}`,
+    GENERATIONS_PER_MINUTE,
+    60_000,
+  );
+  if (!limited.allowed) {
+    return reply(
+      request,
+      { error: `Too many songs at once. Try again in ${limited.retryAfterSec} seconds.` },
+      429,
+      { 'retry-after': String(limited.retryAfterSec) },
+    );
+  }
+
   let body: Body;
   try {
     body = (await request.json()) as Body;
@@ -239,20 +170,22 @@ export async function POST(request: Request) {
   const describing = named ?? family;
 
   const [low, high] = describing?.typicalTempoRange ?? [0, 0];
+  // Not the tempo the studio displays, and that is deliberate.
+  // RhythmProfile.tempoBpm is a measurement and stays one on screen; a beat
+  // tracker that counted a compound bar in eighths reports 288 where the
+  // music is 96, and "288 bpm" in a caption briefs the generator for a song
+  // nobody asked for. usableTempo resolves that octave against the family's
+  // typical range where a family is named, and against a generic plausible
+  // one where none is. The screen and the caption then disagree, which is
+  // the point: one reports what was measured, the other what to generate.
+  const briefTempo = measured
+    ? usableTempo(measured.tempoBpm, describing?.typicalTempoRange ?? null)
+    : Math.round((low + high) / 2);
+  const briefMeter = measured?.meter ?? describing?.typicalMeter ?? '4/4';
   const caption = captionFrom(
     {
-      // Not the tempo the studio displays, and that is deliberate.
-      // RhythmProfile.tempoBpm is a measurement and stays one on screen; a beat
-      // tracker that counted a compound bar in eighths reports 288 where the
-      // music is 96, and "288 bpm" in a caption briefs the generator for a song
-      // nobody asked for. usableTempo resolves that octave against the family's
-      // typical range where a family is named, and against a generic plausible
-      // one where none is. The screen and the caption then disagree, which is
-      // the point: one reports what was measured, the other what to generate.
-      tempoBpm: measured
-        ? usableTempo(measured.tempoBpm, describing?.typicalTempoRange ?? null)
-        : Math.round((low + high) / 2),
-      meter: measured?.meter ?? describing?.typicalMeter ?? '4/4',
+      tempoBpm: briefTempo,
+      meter: briefMeter,
       // The taxonomy descriptions were written to describe the SOUND, which is
       // what a text-conditioned generator can act on. A bare slug is a name;
       // this is a brief. With no family we send no name at all rather than
@@ -282,27 +215,129 @@ export async function POST(request: Request) {
     rhythmSlug: family?.slug ?? named?.slug ?? '',
   };
 
+  // Two live addresses for the same model. The mirror answers today; the
+  // canonical Space has refused every job since 2026-12-01 even with a valid
+  // token, so it is kept but no longer trusted to go first. Demo mode hides
+  // both behind the library, as before.
+  const mirror = createMirrorBackend({
+    token: process.env['HF_TOKEN'],
+  });
   const live = createZeroGpuBackend({
     spaceUrl: process.env['MIXZEN_SPACE_URL'],
     token: process.env['HF_TOKEN'],
   });
   const cache = createCacheBackend();
+  const liveBackends = [mirror, live] as const;
 
   // Demo mode puts the cache first: in a room with no usable network, waiting
   // out the live layer's budget before every single track is the failure this
   // switch exists to prevent.
-  const backends = process.env['MIXZEN_DEMO_MODE'] === '1' ? [cache, live] : [live, cache];
+  const demoMode = process.env['MIXZEN_DEMO_MODE'] === '1';
+  const backends = demoMode ? [cache, ...liveBackends] : [...liveBackends, cache];
 
+  let track: GeneratedTrack;
+  let libraryReason: string | undefined;
   try {
-    const track = await generateLayered(generation, backends);
-    return reply(request, track);
+    const answered = await generateLayeredWithReasons(generation, backends, {
+      budgetMs: generationBudgetMs(durationSec),
+      // Leaves the last 45 seconds of the route's 300 for keeping the audio,
+      // writing the record and answering, even if both live layers burn theirs.
+      deadlineMs: 255_000,
+    });
+    track = answered.track;
+    if (track.provenance.layer === 'cache') {
+      // Say which of two very different things happened: demo mode chose the
+      // library without asking the live generator, or the live generator was
+      // asked and refused - with its own reasons, one per live address.
+      const liveRefusals = answered.skipped.filter((reason) =>
+        liveBackends.some((backend) => reason.startsWith(`${backend.name}:`)),
+      );
+      libraryReason =
+        liveRefusals.length > 0
+          ? `The live generator did not answer (${liveRefusals
+              .map((reason) => reason.replace(/^[^:]+:\s*/, ''))
+              .join(' ')}), so this came from the library.`
+          : demoMode
+            ? 'Demo mode is on (MIXZEN_DEMO_MODE=1 in apps/web/.env.local), so the library answered first and the live generator was not asked. Each style has one pre-made track, so the same style returns the same song. Remove that line and restart pnpm dev for new songs.'
+            : 'This came from the library.';
+
+      // The library holds one length per style. When the ask was longer, say so
+      // rather than letting a four-minute request quietly play a minute.
+      if (track.durationSec < durationSec) {
+        libraryReason += ` The library's version is ${Math.round(track.durationSec)}s long, not the ${Math.round(durationSec)}s you chose.`;
+      }
+    }
   } catch (cause) {
     if (cause instanceof GenerationUnavailable) {
-      // The one refusal the mobile client repeats word for word, because
-      // `attempted` is what separates a spent quota from a dead network. It is
-      // unreadable to a browser without the CORS header, same as any other.
-      return reply(request, { error: 'No generator answered.', attempted: cause.attempted }, 503);
+      // The one refusal the clients repeat word for word, because `reasons` is
+      // what separates a spent quota from a dead network from a style with no
+      // cached track. Logged too, so the terminal says what the page says. No
+      // reason ever carries a credential: the backends never put one in a
+      // message. Unreadable to a browser without the CORS header, as ever.
+      console.warn(`[songs] no generator answered — ${cause.reasons.join(' | ')}`);
+      return reply(
+        request,
+        { error: 'No generator answered.', attempted: cause.attempted, reasons: cause.reasons },
+        503,
+      );
     }
     throw cause;
   }
+
+  // The song is recorded against its creator, so a paid music video or a
+  // listing can later be made from it by that creator and nobody else.
+  const song: Song = {
+    id: randomUUID(),
+    creatorId: identity.creatorId,
+    title: text(body.title, 120),
+    prompt: text(body.prompt, 300),
+    lyrics,
+    language: lyrics ? language : 'unknown',
+    styleSlug: describing?.slug ?? null,
+    // The menu choice is the user's own statement; a measured name counts only
+    // when it cleared the caption floor and the tempo check above.
+    styleConfident: family !== null || named !== null,
+    tempoBpm: briefTempo > 0 ? briefTempo : null,
+    pulsesPerBar: feltPulsesPerBar(briefMeter),
+    // Where the GENERATED song's first downbeat falls is unknown: a measured
+    // offset belongs to the uploaded recording, not to this audio.
+    downbeatOffsetMs: null,
+    meterMeasured: measured !== null,
+    caption,
+    durationSec: track.durationSec,
+    provenance: track.provenance,
+    sourceAudioUrl: track.audioUrl,
+    audioFile: null,
+    audioMime: null,
+    createdAt: new Date().toISOString(),
+  };
+  insertSong(song);
+
+  // Keep the bytes now, while the Space still has them: its URL expires, and a
+  // video or a listing made later must not depend on it. A failure here costs
+  // the later steps, not this one - the track still plays from where it was made.
+  let stored = false;
+  try {
+    const audio = await storeSongAudio(song.id, track.audioUrl);
+    setSongAudio(song.id, audio.location, audio.mime);
+    stored = true;
+  } catch (cause) {
+    console.warn(`[songs] could not keep the audio for ${song.id}:`, cause);
+  }
+
+  const headers: Record<string, string> = {};
+  if (identity.issued) headers['set-cookie'] = creatorCookie(identity.token, request);
+  return reply(
+    request,
+    {
+      ...track,
+      audioUrl: stored ? signedMediaUrl(`/api/songs/${song.id}/audio`) : track.audioUrl,
+      songId: song.id,
+      sourceAudioUrl: track.audioUrl,
+      audioStored: stored,
+      ...(libraryReason === undefined ? {} : { libraryReason }),
+    },
+    200,
+    headers,
+  );
 }

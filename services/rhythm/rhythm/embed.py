@@ -60,13 +60,30 @@ TEXT_CACHE_DIR_ENV = "RHYTHM_CACHE_DIR"
 _TEXT_CACHE_ENTRIES = 8
 
 
+def _from_cache_first(loader: Any) -> Any:
+    """`loader.from_pretrained(CLAP_CHECKPOINT)`, preferring the local cache.
+
+    A plain from_pretrained asks the Hub whether a newer revision exists before
+    it reads the copy already on disk. Offline - a venue's wifi, a laptop on a
+    train - every one of those HEAD requests waits out five retries with
+    back-off, and warm-up stalls for minutes on a model that was never missing.
+    So the cache is tried first with the network forbidden, and the Hub is only
+    asked when the files are genuinely absent (a fresh machine), which is the
+    one case where waiting for the network is correct.
+    """
+    try:
+        return loader.from_pretrained(CLAP_CHECKPOINT, local_files_only=True)
+    except OSError:
+        return loader.from_pretrained(CLAP_CHECKPOINT)
+
+
 @lru_cache(maxsize=1)
 def load_clap() -> tuple[ClapModel, ClapProcessor]:
     from transformers import ClapModel, ClapProcessor
 
-    model = ClapModel.from_pretrained(CLAP_CHECKPOINT)
+    model = _from_cache_first(ClapModel)
     model.eval()
-    return model, ClapProcessor.from_pretrained(CLAP_CHECKPOINT)
+    return model, _from_cache_first(ClapProcessor)
 
 
 def _as_vector(output: Any) -> torch.Tensor:

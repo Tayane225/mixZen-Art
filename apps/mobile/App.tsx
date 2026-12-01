@@ -23,6 +23,7 @@ import {
 } from './src/catalogue.ts';
 import { Field } from './src/components/Field.tsx';
 import { OptionSheet, type Option } from './src/components/OptionSheet.tsx';
+import { NextSteps } from './src/components/NextSteps.tsx';
 import { TrackCard } from './src/components/TrackCard.tsx';
 import { API_TARGET } from './src/config.ts';
 import { boneFaint, boneSoft, color, fontData, radius } from './src/theme.ts';
@@ -122,8 +123,8 @@ export default function App() {
           <Text style={styles.lede}>
             Pick one of the {RHYTHM_OPTIONS.length} rhythm families, say what it should sound like,
             and the studio writes a caption from that rhythm and generates a song that follows it.
-            This app is the generate-and-listen loop; measuring your own recording, the market and
-            the music video are on the web studio.
+            Then make a music video of it, or publish it to the market. Measuring your own recording
+            is on the web studio.
           </Text>
 
           <Target />
@@ -201,6 +202,9 @@ export default function App() {
           {/* Keyed on the audio so a newly generated track gets a fresh player
               rather than the last one's still holding the previous file. */}
           {track === null ? null : <TrackCard key={track.audioUrl} track={track} />}
+          {track === null ? null : (
+            <NextSteps key={`next:${track.songId ?? track.audioUrl}`} track={track} title={title} />
+          )}
 
           <Text style={styles.foot}>Rhythm analysis runs on the studio machine, not here.</Text>
         </ScrollView>

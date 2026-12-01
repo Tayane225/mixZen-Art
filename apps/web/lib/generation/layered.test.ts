@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { generateLayered } from './layered.ts';
+import { generateLayered, generateLayeredWithReasons, generationBudgetMs } from './layered.ts';
 import type { GeneratedTrack, GenerationRequest, MusicBackend } from './types.ts';
 import { GenerationUnavailable } from './types.ts';
 
@@ -50,6 +50,20 @@ function hanging(name: string): MusicBackend {
   };
 }
 
+describe('generationBudgetMs', () => {
+  it('keeps the one-minute budget for a standard track', () => {
+    expect(generationBudgetMs(60)).toBe(45_000);
+  });
+
+  it('gives a two-minute track twice the room', () => {
+    expect(generationBudgetMs(120)).toBe(90_000);
+  });
+
+  it('does not abort a four-minute track on a one-minute budget', () => {
+    expect(generationBudgetMs(240)).toBe(150_000);
+  });
+});
+
 describe('generateLayered', () => {
   it('uses the first backend that answers', async () => {
     const cache = working('cache', 'cache');
@@ -85,6 +99,29 @@ describe('generateLayered', () => {
     await expect(attempt).rejects.toMatchObject({ attempted: ['zerogpu', 'cache'] });
   });
 
+  it('keeps each layer’s own reason for refusing', async () => {
+    const attempt = generateLayered(REQUEST, [broken('zerogpu'), broken('cache')]);
+
+    await expect(attempt).rejects.toMatchObject({
+      reasons: ['zerogpu: backend exploded', 'cache: backend exploded'],
+    });
+  });
+
+  it('says a layer that ran out of time timed out, rather than how the abort surfaced', async () => {
+    const stuck: MusicBackend = {
+      name: 'zerogpu',
+      generate: (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('This operation was aborted')));
+        }),
+    };
+    const attempt = generateLayered(REQUEST, [stuck, broken('cache')], { budgetMs: 20 });
+
+    await expect(attempt).rejects.toMatchObject({
+      reasons: ['zerogpu: no answer within 20 ms', 'cache: backend exploded'],
+    });
+  });
+
   it('preserves the cached track’s original timestamp rather than restamping it', async () => {
     const result = await generateLayered(REQUEST, [broken('zerogpu'), working('cache', 'cache')]);
 
@@ -102,5 +139,34 @@ describe('generateLayered', () => {
 
     const signal = (second.generate as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as AbortSignal;
     expect(signal.aborted).toBe(false);
+  });
+
+  it('says why the layers before the one that answered refused', async () => {
+    const answered = await generateLayeredWithReasons(REQUEST, [broken('zerogpu'), working('cache', 'cache')]);
+
+    expect(answered.track.provenance.backend).toBe('cache');
+    expect(answered.skipped).toEqual(['zerogpu: backend exploded']);
+  });
+
+  it('reports nothing skipped when the first layer answers', async () => {
+    const answered = await generateLayeredWithReasons(REQUEST, [working('cache', 'cache'), broken('zerogpu')]);
+
+    expect(answered.skipped).toEqual([]);
+  });
+
+  it('stops spending time once the request’s own deadline is gone', async () => {
+    const later = working('cache', 'cache');
+
+    // The first layer eats the whole deadline, so the caller gets a reason
+    // instead of a second full-budget attempt it cannot afford.
+    const answered = await generateLayeredWithReasons(
+      REQUEST,
+      [hanging('mirror'), later],
+      { budgetMs: 500, deadlineMs: 30 },
+    ).catch((cause: unknown) => cause as GenerationUnavailable);
+
+    expect(answered).toBeInstanceOf(GenerationUnavailable);
+    expect(later.generate).not.toHaveBeenCalled();
+    expect((answered as GenerationUnavailable).reasons[1]).toMatch(/^cache: no time left/);
   });
 });

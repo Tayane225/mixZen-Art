@@ -267,9 +267,11 @@ function checkCache() {
 }
 
 async function checkMarket() {
-  // Resolved the way lib/market/store.ts resolves it, against apps/web rather
-  // than against wherever this was run from.
-  const path = resolve(WEB, readEnv('MIXZEN_MARKET_DB')?.value ?? 'data/market.db');
+  // Resolved the way lib/db.ts resolves it — MIXZEN_DB first, then the older
+  // MIXZEN_MARKET_DB name — against apps/web rather than against wherever this
+  // was run from.
+  const configured = readEnv('MIXZEN_DB') ?? readEnv('MIXZEN_MARKET_DB');
+  const path = resolve(WEB, configured?.value ?? 'data/market.db');
   // Not `pnpm rehearse`: that regenerates the library first and needs a
   // network, and an empty shopfront on a full cache is fixed without one.
   const seed = 'Run `pnpm seed-market` to publish the cached tracks into it. No network needed.';
@@ -310,6 +312,25 @@ function checkToken() {
     : pass('HF_TOKEN', `set, from ${token.source}`);
 }
 
+/**
+ * Whether the AI music video can run. Never a WARN when it cannot: AI video is
+ * a paid, optional extra, the studio says on screen when it is unavailable, and
+ * the procedural video works without it. The key's value is never printed.
+ */
+function checkAiVideo() {
+  const key = readEnv('LTX_API_KEY');
+
+  return key === null
+    ? pass(
+        'AI video',
+        'LTX_API_KEY not set — the studio shows AI video as unavailable; the procedural video still works',
+      )
+    : pass(
+        'AI video',
+        `LTX_API_KEY set, from ${key.source} — paid per second; each job asks for confirmation first`,
+      );
+}
+
 function checkDemoMode() {
   const mode = readEnv('MIXZEN_DEMO_MODE');
 
@@ -318,13 +339,22 @@ function checkDemoMode() {
   }
 
   // The songs route compares against the string '1' exactly, so anything else
-  // is off while looking set, which is the worst of both.
+  // is off while looking set, which is the worst of both. The value is never
+  // printed: the commonest way to get here is pasting a key onto the wrong
+  // line, and this output is read over someone's shoulder.
   if (mode.value !== '1') {
-    return warn(
-      'demo mode',
-      `set to ${mode.value} (${mode.source}), and the app only recognises 1, so it is off`,
-      'Set MIXZEN_DEMO_MODE=1, or unset it, so what it does matches what it looks like.',
-    );
+    const looksLikeKey = mode.value.length >= 20 || /^(ltxv?_|hf_|sk-)/i.test(mode.value);
+    return looksLikeKey
+      ? fail(
+          'demo mode',
+          `MIXZEN_DEMO_MODE in ${mode.source} holds what looks like an API key, so demo mode is off and that key is not where the app looks for it`,
+          'Set MIXZEN_DEMO_MODE=1 and put the key on its own line under its own name (an LTX key is LTX_API_KEY).',
+        )
+      : warn(
+          'demo mode',
+          `set to something other than 1 (${mode.source}), and the app only recognises 1, so it is off`,
+          'Set MIXZEN_DEMO_MODE=1, or unset it, so what it does matches what it looks like.',
+        );
   }
 
   return pass(
@@ -354,6 +384,7 @@ async function main() {
     checkCache(),
     market,
     checkToken(),
+    checkAiVideo(),
     checkDemoMode(),
   ];
 

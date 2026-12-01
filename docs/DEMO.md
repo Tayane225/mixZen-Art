@@ -127,6 +127,8 @@ cache, so what it reports is the machine you actually have.
   seed-market` fixes it in seconds and needs no network.
 - **HF_TOKEN** — not set is a WARN, not a failure. Without one, generation uses
   the anonymous quota, which is small.
+- **AI video** — always a PASS: it says whether `LTX_API_KEY` is set. Without
+  it the studio shows AI video as unavailable and the procedural video works.
 - **demo mode** — always reported, and it says which way round the layers will
   run. See below.
 
@@ -151,6 +153,24 @@ just earlier. What the result reports is which of the two actually happened.
 
 The alternative — a cached track passed off as fresh — is the one behaviour the
 whole design exists to prevent. Do not talk around it.
+
+## After a song: the video and the listing
+
+Under every result are two actions.
+
+- **Create Music Video.** Choose *Procedural* for the demonstration: free, made
+  by ffmpeg on this machine, about half the song's length to render, and
+  labelled *Procedural video (ffmpeg, no AI model)* when it finishes. *AI* shows
+  its estimate (segments, seconds billed, price) even without a key, then says
+  it is not configured — worth showing, because the cost is visible before
+  anything could be spent. With a key, nothing is submitted until the
+  confirmation step is accepted.
+- **Publish to Marketplace.** The button stays disabled until the rights box
+  is ticked. Attach the finished video if there is one. Publishing the same
+  song again opens the existing listing rather than making a second.
+
+The song, its video and its listing belong to this browser. Another browser —
+or the phone app after a restart — cannot see them, by design.
 
 ## MIXZEN_DEMO_MODE=1
 
@@ -200,5 +220,7 @@ what to say when there is no repair and you fall back to the recording — is in
   needed.
 - **The video button does nothing useful** — check ffmpeg in the pre-flight.
   Skip the video; nothing else depends on it.
+- **A new route answers 404 after pulling changes** — the dev server predates
+  the route. Restart `pnpm dev`.
 - **The analyser died** — `pnpm analyser` again, and allow the 75 seconds. The
   studio still generates and plays songs without it; only uploads need it.

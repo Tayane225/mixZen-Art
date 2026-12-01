@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { MAX_DURATION_SEC } from '@repo/core/constants.ts';
@@ -97,6 +97,15 @@ export interface RenderOptions {
   pythonPath?: string;
   scriptPath?: string;
   timeoutMs?: number;
+  /**
+   * An absolute audio file to render from, for trusted SERVER callers only
+   * (the music-video job runner, which holds a song's stored audio outside
+   * public/). The request's audioUrl is then not used, and so not checked.
+   * Never set from anything a request body carries.
+   */
+  audioFile?: string;
+  /** Where to write the mp4. The result's videoUrl is empty when this is set. */
+  outFile?: string;
 }
 
 /**
@@ -116,6 +125,7 @@ interface RenderProfile {
 
 interface Job {
   audioFile: string;
+  outFile: string | null;
   publicDir: string;
   python: string;
   script: string;
@@ -159,7 +169,7 @@ export async function renderVideo(
 
 function prepare(request: VideoRequest, options: RenderOptions): Job {
   const publicDir = options.publicDir ?? join(process.cwd(), 'public');
-  const audioFile = audioFileIn(publicDir, request.audioUrl);
+  const audioFile = options.audioFile ?? audioFileIn(publicDir, request.audioUrl);
   const durationSec = readDuration(request.durationSec);
   const felt = feltGrid(request);
 
@@ -184,6 +194,7 @@ function prepare(request: VideoRequest, options: RenderOptions): Job {
 
   return {
     audioFile,
+    outFile: options.outFile ?? null,
     publicDir,
     python: options.pythonPath ?? DEFAULT_PYTHON_PATH,
     script: options.scriptPath ?? DEFAULT_SCRIPT_PATH,
@@ -293,10 +304,10 @@ async function run(job: Job): Promise<RenderResult> {
   }
 
   const id = randomUUID();
-  const outFile = join(job.publicDir, VIDEO_DIR, `${id}.mp4`);
+  const outFile = job.outFile ?? join(job.publicDir, VIDEO_DIR, `${id}.mp4`);
 
   // public/video is gitignored, so on a fresh clone it does not exist yet.
-  await mkdir(join(job.publicDir, VIDEO_DIR), { recursive: true });
+  await mkdir(dirname(outFile), { recursive: true });
 
   const temp = await mkdtemp(join(tmpdir(), 'mixzen-video-'));
   const profileFile = join(temp, 'profile.json');
@@ -307,7 +318,7 @@ async function run(job: Job): Promise<RenderResult> {
     await runRenderer(job, profileFile, outFile);
 
     return {
-      videoUrl: `/${VIDEO_DIR}/${id}.mp4`,
+      videoUrl: job.outFile === null ? `/${VIDEO_DIR}/${id}.mp4` : '',
       durationSec: job.durationSec,
       renderedAt: new Date().toISOString(),
       tempoBpm: job.tempoBpm,

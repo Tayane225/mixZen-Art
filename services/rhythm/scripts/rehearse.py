@@ -33,7 +33,7 @@ from pathlib import Path  # noqa: E402
 
 from rhythm import profile_cache  # noqa: E402
 from rhythm.service.app import analyze_streaming  # noqa: E402
-from rhythm.service.warmup import load_taxonomy  # noqa: E402
+from rhythm.service.warmup import load_taxonomy, naming_identity  # noqa: E402
 from rhythm.service.wire import (  # noqa: E402
     AnalysisEvent,
     AnalysisRejection,
@@ -69,7 +69,9 @@ def rehearse_one(path: Path, taxonomy: Taxonomy, *, force: bool) -> Outcome:
     except OSError as exc:
         return Outcome(path, time.monotonic() - started, False, failure=str(exc))
 
-    key = profile_cache.cache_key(upload, taxonomy)
+    # The same key the service computes, naming model included, or a rehearsed
+    # file would miss the cache on the day.
+    key = profile_cache.cache_key(upload, taxonomy, naming_identity())
     if not force and (cached := profile_cache.load(key)) is not None:
         return Outcome(
             path,

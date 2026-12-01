@@ -1,0 +1,3459 @@
+{
+ "label_policy": "unverified",
+ "include_suspect": false,
+ "generated_on": "2026-11-18",
+ "dataset": {
+  "manifestRows": 39,
+  "statusCounts": {
+   "unverified": 24,
+   "suspect": 15
+  },
+  "excludedByPolicy": {
+   "suspect": 15
+  },
+  "usable": 23,
+  "groups": 21,
+  "families": 12,
+  "perFamily": {
+   "afrobeat": {
+    "recordings": 1,
+    "groups": 1
+   },
+   "amapiano": {
+    "recordings": 2,
+    "groups": 2
+   },
+   "baiao": {
+    "recordings": 3,
+    "groups": 3
+   },
+   "bhangra": {
+    "recordings": 3,
+    "groups": 1
+   },
+   "dabke": {
+    "recordings": 1,
+    "groups": 1
+   },
+   "gamelan-kotekan": {
+    "recordings": 2,
+    "groups": 2
+   },
+   "gnawa": {
+    "recordings": 1,
+    "groups": 1
+   },
+   "highlife": {
+    "recordings": 4,
+    "groups": 4
+   },
+   "rachenitsa": {
+    "recordings": 1,
+    "groups": 1
+   },
+   "reggae-one-drop": {
+    "recordings": 3,
+    "groups": 3
+   },
+   "samba": {
+    "recordings": 1,
+    "groups": 1
+   },
+   "son-clave": {
+    "recordings": 1,
+    "groups": 1
+   }
+  },
+  "refused": [
+   {
+    "path": "gamelan-kotekan/ggksl.mp3",
+    "stage": "beats",
+    "error": "found only 1 beats; need at least 4"
+   }
+  ],
+  "notExtracted": [],
+  "duplicateAudio": []
+ },
+ "diagnostics": {
+  "measured": 23,
+  "refused": [
+   {
+    "path": "gamelan-kotekan/ggksl.mp3",
+    "stage": "beats",
+    "error": "found only 1 beats; need at least 4"
+   }
+  ],
+  "decodedByFfmpeg": 1,
+  "meterBasis": {
+   "pulse-count": 18,
+   "default": 5
+  },
+  "meters": {
+   "4/4": 19,
+   "3/4": 2,
+   "2/4": 2
+  },
+  "tempoInFamilyRangeRaw": 10,
+  "tempoInFamilyRangeOctaveResolved": 15,
+  "tempoChecked": 23,
+  "zeroShotStates": {
+   "unknown": 23
+  },
+  "zeroShotMeanRankOfLabel": 12.08695652173913,
+  "zeroShotLabelInTop3": 3,
+  "zeroShotTopScoreMean": 0.05131435038775036,
+  "legacyMeanRankOfLabel": 11.0,
+  "legacyLabelTop1": 0,
+  "legacyTopScoreMean": 0.6932641641402634,
+  "chanceRank": 10.5
+ },
+ "configs": [
+  {
+   "model": "logistic-regression",
+   "features": "rhythm",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.02380952380952381,
+   "top3": 0.13043478260869565
+  },
+  {
+   "model": "linear-svm",
+   "features": "rhythm",
+   "accuracy": 0.0,
+   "balanced_accuracy": 0.0,
+   "macro_f1": 0.0,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "rbf-svm",
+   "features": "rhythm",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.016666666666666666,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "random-forest",
+   "features": "rhythm",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.044444444444444446,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "gradient-boosting",
+   "features": "rhythm",
+   "accuracy": 0.13043478260869565,
+   "balanced_accuracy": 0.09027777777777778,
+   "macro_f1": 0.09325396825396826,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "nearest-centroid",
+   "features": "rhythm",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.016666666666666666,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "knn-3",
+   "features": "rhythm",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.015151515151515152,
+   "top3": 0.13043478260869565
+  },
+  {
+   "model": "logistic-regression",
+   "features": "clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "linear-svm",
+   "features": "clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.04761904761904762,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "rbf-svm",
+   "features": "clap",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.027777777777777776,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "random-forest",
+   "features": "clap",
+   "accuracy": 0.13043478260869565,
+   "balanced_accuracy": 0.08333333333333333,
+   "macro_f1": 0.049999999999999996,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "gradient-boosting",
+   "features": "clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "nearest-centroid",
+   "features": "clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "knn-3",
+   "features": "clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.048611111111111105,
+   "macro_f1": 0.04232804232804233,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "logistic-regression",
+   "features": "rhythm+clap",
+   "accuracy": 0.13043478260869565,
+   "balanced_accuracy": 0.08333333333333333,
+   "macro_f1": 0.049999999999999996,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "linear-svm",
+   "features": "rhythm+clap",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.020833333333333332,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "rbf-svm",
+   "features": "rhythm+clap",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.01851851851851852,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "random-forest",
+   "features": "rhythm+clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.037037037037037035,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "gradient-boosting",
+   "features": "rhythm+clap",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.016666666666666666,
+   "top3": 0.30434782608695654
+  },
+  {
+   "model": "nearest-centroid",
+   "features": "rhythm+clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "knn-3",
+   "features": "rhythm+clap",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "logistic-regression",
+   "features": "groove-v1",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.041666666666666664,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "linear-svm",
+   "features": "groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.018518518518518517,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "rbf-svm",
+   "features": "groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.01851851851851852,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "random-forest",
+   "features": "groove-v1",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.048611111111111105,
+   "macro_f1": 0.032407407407407406,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "gradient-boosting",
+   "features": "groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.016666666666666666,
+   "top3": 0.2608695652173913
+  },
+  {
+   "model": "nearest-centroid",
+   "features": "groove-v1",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.05555555555555555,
+   "macro_f1": 0.030303030303030304,
+   "top3": 0.34782608695652173
+  },
+  {
+   "model": "knn-3",
+   "features": "groove-v1",
+   "accuracy": 0.08695652173913043,
+   "balanced_accuracy": 0.048611111111111105,
+   "macro_f1": 0.03367003367003367,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "logistic-regression",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.0,
+   "balanced_accuracy": 0.0,
+   "macro_f1": 0.0,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "linear-svm",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.0,
+   "balanced_accuracy": 0.0,
+   "macro_f1": 0.0,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "rbf-svm",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.020833333333333332,
+   "macro_f1": 0.01851851851851852,
+   "top3": 0.13043478260869565
+  },
+  {
+   "model": "random-forest",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.027777777777777776,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "gradient-boosting",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.027777777777777776,
+   "top3": 0.21739130434782608
+  },
+  {
+   "model": "nearest-centroid",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.043478260869565216,
+   "balanced_accuracy": 0.027777777777777776,
+   "macro_f1": 0.027777777777777776,
+   "top3": 0.17391304347826086
+  },
+  {
+   "model": "knn-3",
+   "features": "rhythm+groove-v1",
+   "accuracy": 0.0,
+   "balanced_accuracy": 0.0,
+   "macro_f1": 0.0,
+   "top3": 0.17391304347826086
+  }
+ ],
+ "nested": {
+  "summary": {
+   "n": 23,
+   "accuracy": 0.043478260869565216,
+   "accuracyCI95": [
+    0.0,
+    0.13043478260869565
+   ],
+   "balancedAccuracy": 0.020833333333333332,
+   "macroF1": 0.027777777777777776,
+   "macroF1CI95": [
+    0.0,
+    0.08888888888888889
+   ],
+   "top3": 0.2608695652173913,
+   "perClass": {
+    "afrobeat": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "amapiano": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "baiao": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "bhangra": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "dabke": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "gamelan-kotekan": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "gnawa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "highlife": {
+     "precision": 0.5,
+     "recall": 0.25,
+     "f1": 0.3333333333333333,
+     "support": 4
+    },
+    "rachenitsa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "reggae-one-drop": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "samba": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "son-clave": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    }
+   },
+   "confusion": {
+    "classes": [
+     "afrobeat",
+     "amapiano",
+     "baiao",
+     "bhangra",
+     "dabke",
+     "gamelan-kotekan",
+     "gnawa",
+     "highlife",
+     "rachenitsa",
+     "reggae-one-drop",
+     "samba",
+     "son-clave"
+    ],
+    "matrix": [
+     [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      1,
+      0,
+      1,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "riskCoverage": [
+    {
+     "threshold": 0.0,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.043478260869565216
+    },
+    {
+     "threshold": 0.15449112621737787,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.043478260869565216
+    },
+    {
+     "threshold": 0.22030092373052135,
+     "coverage": 0.9565217391304348,
+     "accepted": 22,
+     "selective_accuracy": 0.045454545454545456
+    },
+    {
+     "threshold": 0.2491854724295909,
+     "coverage": 0.9130434782608695,
+     "accepted": 21,
+     "selective_accuracy": 0.047619047619047616
+    },
+    {
+     "threshold": 0.360044819067635,
+     "coverage": 0.8695652173913043,
+     "accepted": 20,
+     "selective_accuracy": 0.05
+    },
+    {
+     "threshold": 0.47586031847268523,
+     "coverage": 0.8260869565217391,
+     "accepted": 19,
+     "selective_accuracy": 0.05263157894736842
+    },
+    {
+     "threshold": 0.4962192517145252,
+     "coverage": 0.782608695652174,
+     "accepted": 18,
+     "selective_accuracy": 0.05555555555555555
+    },
+    {
+     "threshold": 0.5072308710780543,
+     "coverage": 0.7391304347826086,
+     "accepted": 17,
+     "selective_accuracy": 0.058823529411764705
+    },
+    {
+     "threshold": 0.5240650919193117,
+     "coverage": 0.6956521739130435,
+     "accepted": 16,
+     "selective_accuracy": 0.0625
+    },
+    {
+     "threshold": 0.5335785579558244,
+     "coverage": 0.6521739130434783,
+     "accepted": 15,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.639336638100562,
+     "coverage": 0.6086956521739131,
+     "accepted": 14,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.6412385831597329,
+     "coverage": 0.5652173913043478,
+     "accepted": 13,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.641385086217904,
+     "coverage": 0.5217391304347826,
+     "accepted": 12,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.6746608603363252,
+     "coverage": 0.4782608695652174,
+     "accepted": 11,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7228498166538327,
+     "coverage": 0.43478260869565216,
+     "accepted": 10,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7790592672130262,
+     "coverage": 0.391304347826087,
+     "accepted": 9,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.8060866441068797,
+     "coverage": 0.34782608695652173,
+     "accepted": 8,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9207258661704057,
+     "coverage": 0.30434782608695654,
+     "accepted": 7,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9222193108792655,
+     "coverage": 0.2608695652173913,
+     "accepted": 6,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9259026454592236,
+     "coverage": 0.21739130434782608,
+     "accepted": 5,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9650254068573253,
+     "coverage": 0.17391304347826086,
+     "accepted": 4,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9662180637430934,
+     "coverage": 0.13043478260869565,
+     "accepted": 3,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9739659334429117,
+     "coverage": 0.08695652173913043,
+     "accepted": 2,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9990886351348779,
+     "coverage": 0.043478260869565216,
+     "accepted": 1,
+     "selective_accuracy": 0.0
+    }
+   ],
+   "ood": 0,
+   "oodCorrect": 0,
+   "items": [
+    {
+     "path": "gnawa/AL-AHZAR.mp3",
+     "truth": "gnawa",
+     "predicted": "baiao",
+     "score": 0.47586031847268523,
+     "margin": 0.0,
+     "ranked": [
+      "baiao",
+      "bhangra",
+      "reggae-one-drop"
+     ],
+     "config": "gradient-boosting / rhythm+groove-v1",
+     "ood": false
+    },
+    {
+     "path": "highlife/BBraveSelfFulfillingProphecy10.mp3",
+     "truth": "highlife",
+     "predicted": "bhangra",
+     "score": 0.641385086217904,
+     "margin": 0.408818918714812,
+     "ranked": [
+      "bhangra",
+      "highlife",
+      "baiao"
+     ],
+     "config": "rbf-svm / clap",
+     "ood": false
+    },
+    {
+     "path": "baiao/jamendo-064009.mp3",
+     "truth": "baiao",
+     "predicted": "reggae-one-drop",
+     "score": 0.5335785579558244,
+     "margin": 0.4336113650830944,
+     "ranked": [
+      "reggae-one-drop",
+      "highlife",
+      "bhangra"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "samba/futur-samba.mp3",
+     "truth": "samba",
+     "predicted": "reggae-one-drop",
+     "score": 0.7790592672130262,
+     "margin": 0.6938110003687651,
+     "ranked": [
+      "reggae-one-drop",
+      "amapiano",
+      "rachenitsa"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/Droegenbwoys-Enuff.ogg",
+     "truth": "reggae-one-drop",
+     "predicted": "amapiano",
+     "score": 0.360044819067635,
+     "margin": 0.006068791794432371,
+     "ranked": [
+      "amapiano",
+      "reggae-one-drop",
+      "afrobeat"
+     ],
+     "config": "knn-3 / clap",
+     "ood": false
+    },
+    {
+     "path": "son-clave/jamendo-145973.mp3",
+     "truth": "son-clave",
+     "predicted": "reggae-one-drop",
+     "score": 0.8060866441068797,
+     "margin": 0.6954482324365905,
+     "ranked": [
+      "reggae-one-drop",
+      "amapiano",
+      "rachenitsa"
+     ],
+     "config": "gradient-boosting / rhythm+clap",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Kotekant.ogg",
+     "truth": "gamelan-kotekan",
+     "predicted": "baiao",
+     "score": 0.6412385831597329,
+     "margin": 0.4116714766944356,
+     "ranked": [
+      "baiao",
+      "bhangra",
+      "highlife"
+     ],
+     "config": "rbf-svm / clap",
+     "ood": false
+    },
+    {
+     "path": "dabke/village-levantine-dabke-music.mp3",
+     "truth": "dabke",
+     "predicted": "amapiano",
+     "score": 0.639336638100562,
+     "margin": 0.4073389494171412,
+     "ranked": [
+      "amapiano",
+      "reggae-one-drop",
+      "afrobeat"
+     ],
+     "config": "rbf-svm / groove-v1",
+     "ood": false
+    },
+    {
+     "path": "baiao/lainsula1_carta_celeste.mp3",
+     "truth": "baiao",
+     "predicted": "gamelan-kotekan",
+     "score": 0.22030092373052135,
+     "margin": 0.06052643480912073,
+     "ranked": [
+      "gamelan-kotekan",
+      "highlife",
+      "baiao"
+     ],
+     "config": "nearest-centroid / groove-v1",
+     "ood": false
+    },
+    {
+     "path": "rachenitsa/FortyVirginsByMontiKarus.ogg",
+     "truth": "rachenitsa",
+     "predicted": "reggae-one-drop",
+     "score": 0.9207258661704057,
+     "margin": 0.8543174010725556,
+     "ranked": [
+      "reggae-one-drop",
+      "gamelan-kotekan",
+      "highlife"
+     ],
+     "config": "gradient-boosting / rhythm+clap",
+     "ood": false
+    },
+    {
+     "path": "highlife/Skido1WonkoaprodBySkido.ogg",
+     "truth": "highlife",
+     "predicted": "amapiano",
+     "score": 0.9650254068573253,
+     "margin": 0.9344798295409095,
+     "ranked": [
+      "amapiano",
+      "reggae-one-drop",
+      "son-clave"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "highlife/Elf-Girl-001-Through-009-MP3s-320kbps.mp3",
+     "truth": "highlife",
+     "predicted": "highlife",
+     "score": 0.5240650919193117,
+     "margin": 0.3495510096694832,
+     "ranked": [
+      "highlife",
+      "rachenitsa",
+      "son-clave"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-130073.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "samba",
+     "score": 0.15449112621737787,
+     "margin": 0.012120096914310208,
+     "ranked": [
+      "samba",
+      "highlife",
+      "bhangra"
+     ],
+     "config": "gradient-boosting / rhythm+clap",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhanFract.mp3",
+     "truth": "bhangra",
+     "predicted": "reggae-one-drop",
+     "score": 0.9259026454592236,
+     "margin": 0.8562222595631193,
+     "ranked": [
+      "reggae-one-drop",
+      "highlife",
+      "baiao"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhangraBytes.mp3",
+     "truth": "bhangra",
+     "predicted": "reggae-one-drop",
+     "score": 0.9739659334429117,
+     "margin": 0.9515639964284132,
+     "ranked": [
+      "reggae-one-drop",
+      "highlife",
+      "baiao"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "bhangra/tradtionaldancingmoves.mp3",
+     "truth": "bhangra",
+     "predicted": "reggae-one-drop",
+     "score": 0.9222193108792655,
+     "margin": 0.8799536818261493,
+     "ranked": [
+      "reggae-one-drop",
+      "highlife",
+      "amapiano"
+     ],
+     "config": "gradient-boosting / rhythm",
+     "ood": false
+    },
+    {
+     "path": "highlife/reas7d-0168.mp3",
+     "truth": "highlife",
+     "predicted": "gnawa",
+     "score": 0.9662180637430934,
+     "margin": 0.9562646556994232,
+     "ranked": [
+      "gnawa",
+      "baiao",
+      "highlife"
+     ],
+     "config": "logistic-regression / clap",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-308393.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "baiao",
+     "score": 0.9990886351348779,
+     "margin": 0.9986132201354019,
+     "ranked": [
+      "baiao",
+      "reggae-one-drop",
+      "gnawa"
+     ],
+     "config": "gradient-boosting / rhythm+clap",
+     "ood": false
+    },
+    {
+     "path": "afrobeat/Rufus-en-Frreedonia.mp3",
+     "truth": "afrobeat",
+     "predicted": "amapiano",
+     "score": 0.4962192517145252,
+     "margin": 0.41314767503284794,
+     "ranked": [
+      "amapiano",
+      "highlife",
+      "dabke"
+     ],
+     "config": "gradient-boosting / rhythm+clap",
+     "ood": false
+    },
+    {
+     "path": "amapiano/vybraah-never-give-up.mp3",
+     "truth": "amapiano",
+     "predicted": "afrobeat",
+     "score": 0.2491854724295909,
+     "margin": 0.043965568931863014,
+     "ranked": [
+      "afrobeat",
+      "bhangra",
+      "samba"
+     ],
+     "config": "logistic-regression / clap",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Fujichia_Wogams_AutonomousBummer.mp3",
+     "truth": "gamelan-kotekan",
+     "predicted": "baiao",
+     "score": 0.7228498166538327,
+     "margin": 0.613451809985557,
+     "ranked": [
+      "baiao",
+      "afrobeat",
+      "highlife"
+     ],
+     "config": "logistic-regression / clap",
+     "ood": false
+    },
+    {
+     "path": "amapiano/Amapiano.mp3",
+     "truth": "amapiano",
+     "predicted": "reggae-one-drop",
+     "score": 0.5072308710780543,
+     "margin": 0.3423435123008044,
+     "ranked": [
+      "reggae-one-drop",
+      "baiao",
+      "afrobeat"
+     ],
+     "config": "logistic-regression / clap",
+     "ood": false
+    },
+    {
+     "path": "baiao/MulherRendeiraAsaBranca80bpm.ogg",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.6746608603363252,
+     "margin": 0.34932172067265055,
+     "ranked": [
+      "highlife",
+      "rachenitsa",
+      "samba"
+     ],
+     "config": "knn-3 / clap",
+     "ood": false
+    }
+   ],
+   "bySource": {
+    "cratediggers": [
+     1,
+     0.0
+    ],
+    "hifidelity_potpourri": [
+     1,
+     0.0
+    ],
+    "jamendo-albums": [
+     4,
+     0.0
+    ],
+    "ourmedia": [
+     1,
+     0.0
+    ],
+    "treetrunk": [
+     3,
+     0.0
+    ],
+    "uncollected (single uploads)": [
+     11,
+     0.09090909090909091
+    ],
+    "unknown": [
+     2,
+     0.0
+    ]
+   }
+  },
+  "chosen": {
+   "gradient-boosting / rhythm+groove-v1": 1,
+   "rbf-svm / clap": 2,
+   "gradient-boosting / rhythm": 7,
+   "knn-3 / clap": 2,
+   "gradient-boosting / rhythm+clap": 5,
+   "rbf-svm / groove-v1": 1,
+   "nearest-centroid / groove-v1": 1,
+   "logistic-regression / clap": 4
+  },
+  "chance": {
+   "top1": 0.08333333333333333,
+   "top3": 0.25,
+   "families": 12
+  }
+ },
+ "baselines": {
+  "Zero-shot CLAP (no training)": {
+   "n": 23,
+   "accuracy": 0.0,
+   "accuracyCI95": [
+    0.0,
+    0.0
+   ],
+   "balancedAccuracy": 0.0,
+   "macroF1": 0.0,
+   "macroF1CI95": [
+    0.0,
+    0.0
+   ],
+   "top3": 0.13043478260869565,
+   "perClass": {
+    "afrobeat": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "amapiano": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "baiao": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "bhangra": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "dabke": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "gamelan-kotekan": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "gnawa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "highlife": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 4
+    },
+    "rachenitsa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "reggae-one-drop": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "samba": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "son-clave": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    }
+   },
+   "confusion": {
+    "classes": [
+     "afrobeat",
+     "amapiano",
+     "baiao",
+     "bhangra",
+     "dabke",
+     "gamelan-kotekan",
+     "gnawa",
+     "highlife",
+     "rachenitsa",
+     "reggae-one-drop",
+     "samba",
+     "son-clave"
+    ],
+    "matrix": [
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      4
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ]
+    ]
+   },
+   "riskCoverage": [
+    {
+     "threshold": 0.0,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05112723922209168,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05122195721545668,
+     "coverage": 0.9565217391304348,
+     "accepted": 22,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05122300002968751,
+     "coverage": 0.9130434782608695,
+     "accepted": 21,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05124749798390912,
+     "coverage": 0.8695652173913043,
+     "accepted": 20,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051253644150590985,
+     "coverage": 0.8260869565217391,
+     "accepted": 19,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05126331648624671,
+     "coverage": 0.782608695652174,
+     "accepted": 18,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05127769088369638,
+     "coverage": 0.7391304347826086,
+     "accepted": 17,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05130253152876455,
+     "coverage": 0.6956521739130435,
+     "accepted": 16,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051308590850407405,
+     "coverage": 0.6521739130434783,
+     "accepted": 15,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051309839067972464,
+     "coverage": 0.6086956521739131,
+     "accepted": 14,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051312913996225534,
+     "coverage": 0.5652173913043478,
+     "accepted": 13,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05131546454574474,
+     "coverage": 0.5217391304347826,
+     "accepted": 12,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05132667306684065,
+     "coverage": 0.4782608695652174,
+     "accepted": 11,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051338136204704524,
+     "coverage": 0.43478260869565216,
+     "accepted": 10,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05134732688358604,
+     "coverage": 0.391304347826087,
+     "accepted": 9,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051356470549958906,
+     "coverage": 0.34782608695652173,
+     "accepted": 8,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05136152519597573,
+     "coverage": 0.30434782608695654,
+     "accepted": 7,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05136452333046434,
+     "coverage": 0.2608695652173913,
+     "accepted": 6,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051366719105562536,
+     "coverage": 0.21739130434782608,
+     "accepted": 5,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05138038449089665,
+     "coverage": 0.17391304347826086,
+     "accepted": 4,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.051389304432036695,
+     "coverage": 0.13043478260869565,
+     "accepted": 3,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.05140903385011133,
+     "coverage": 0.08695652173913043,
+     "accepted": 2,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.0514262758473273,
+     "coverage": 0.043478260869565216,
+     "accepted": 1,
+     "selective_accuracy": 0.0
+    }
+   ],
+   "ood": 0,
+   "oodCorrect": 0,
+   "items": [
+    {
+     "path": "afrobeat/Rufus-en-Frreedonia.mp3",
+     "truth": "afrobeat",
+     "predicted": "teental",
+     "score": 0.0514262758473273,
+     "margin": 0.00067433612636595,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/Amapiano.mp3",
+     "truth": "amapiano",
+     "predicted": "teental",
+     "score": 0.051309839067972464,
+     "margin": 0.0004644703026677535,
+     "ranked": [
+      "teental",
+      "baiao",
+      "cumbia"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/vybraah-never-give-up.mp3",
+     "truth": "amapiano",
+     "predicted": "teental",
+     "score": 0.051308590850407405,
+     "margin": 0.00036895417097154715,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/MulherRendeiraAsaBranca80bpm.ogg",
+     "truth": "baiao",
+     "predicted": "teental",
+     "score": 0.051356470549958906,
+     "margin": 0.0007451228455919029,
+     "ranked": [
+      "teental",
+      "bikutsi",
+      "son-clave"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/jamendo-064009.mp3",
+     "truth": "baiao",
+     "predicted": "teental",
+     "score": 0.051312913996225534,
+     "margin": 0.0004540970169319494,
+     "ranked": [
+      "teental",
+      "baiao",
+      "dabke"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/lainsula1_carta_celeste.mp3",
+     "truth": "baiao",
+     "predicted": "teental",
+     "score": 0.051253644150590985,
+     "margin": 0.00022199509936101508,
+     "ranked": [
+      "teental",
+      "baiao",
+      "cumbia"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhanFract.mp3",
+     "truth": "bhangra",
+     "predicted": "teental",
+     "score": 0.05131546454574474,
+     "margin": 0.0005714720455368139,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhangraBytes.mp3",
+     "truth": "bhangra",
+     "predicted": "teental",
+     "score": 0.05138038449089665,
+     "margin": 0.0005739745064368418,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/tradtionaldancingmoves.mp3",
+     "truth": "bhangra",
+     "predicted": "teental",
+     "score": 0.05122195721545668,
+     "margin": 0.00030739665053272636,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "dabke/village-levantine-dabke-music.mp3",
+     "truth": "dabke",
+     "predicted": "teental",
+     "score": 0.05130253152876455,
+     "margin": 0.0004096880717995438,
+     "ranked": [
+      "teental",
+      "baiao",
+      "dabke"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Fujichia_Wogams_AutonomousBummer.mp3",
+     "truth": "gamelan-kotekan",
+     "predicted": "teental",
+     "score": 0.051389304432036695,
+     "margin": 0.0006333105286427596,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Kotekant.ogg",
+     "truth": "gamelan-kotekan",
+     "predicted": "teental",
+     "score": 0.051366719105562536,
+     "margin": 0.0008242356099427695,
+     "ranked": [
+      "teental",
+      "maqsum",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gnawa/AL-AHZAR.mp3",
+     "truth": "gnawa",
+     "predicted": "teental",
+     "score": 0.05136452333046434,
+     "margin": 0.00047449691684401524,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/BBraveSelfFulfillingProphecy10.mp3",
+     "truth": "highlife",
+     "predicted": "teental",
+     "score": 0.05134732688358604,
+     "margin": 0.00069177540496871,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Elf-Girl-001-Through-009-MP3s-320kbps.mp3",
+     "truth": "highlife",
+     "predicted": "teental",
+     "score": 0.05136152519597573,
+     "margin": 0.0007769211756635322,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Skido1WonkoaprodBySkido.ogg",
+     "truth": "highlife",
+     "predicted": "teental",
+     "score": 0.05127769088369638,
+     "margin": 0.0005127504178976394,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/reas7d-0168.mp3",
+     "truth": "highlife",
+     "predicted": "teental",
+     "score": 0.05126331648624671,
+     "margin": 0.00035824879652162495,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "rachenitsa/FortyVirginsByMontiKarus.ogg",
+     "truth": "rachenitsa",
+     "predicted": "teental",
+     "score": 0.05140903385011133,
+     "margin": 0.00082896657326028,
+     "ranked": [
+      "teental",
+      "baiao",
+      "cumbia"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/Droegenbwoys-Enuff.ogg",
+     "truth": "reggae-one-drop",
+     "predicted": "teental",
+     "score": 0.051338136204704524,
+     "margin": 0.0005097335508475118,
+     "ranked": [
+      "teental",
+      "baiao",
+      "cumbia"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-130073.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "teental",
+     "score": 0.05132667306684065,
+     "margin": 0.000535362363019494,
+     "ranked": [
+      "teental",
+      "baiao",
+      "bikutsi"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-308393.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "teental",
+     "score": 0.05122300002968751,
+     "margin": 0.0005489203816703633,
+     "ranked": [
+      "teental",
+      "baiao",
+      "dabke"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "samba/futur-samba.mp3",
+     "truth": "samba",
+     "predicted": "teental",
+     "score": 0.05124749798390912,
+     "margin": 0.00040440540171427647,
+     "ranked": [
+      "teental",
+      "baiao",
+      "dabke"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "son-clave/jamendo-145973.mp3",
+     "truth": "son-clave",
+     "predicted": "teental",
+     "score": 0.05112723922209168,
+     "margin": 0.0001195258100956248,
+     "ranked": [
+      "teental",
+      "baiao",
+      "dabke"
+     ],
+     "config": "",
+     "ood": false
+    }
+   ],
+   "bySource": {
+    "cratediggers": [
+     1,
+     0.0
+    ],
+    "hifidelity_potpourri": [
+     1,
+     0.0
+    ],
+    "jamendo-albums": [
+     4,
+     0.0
+    ],
+    "ourmedia": [
+     1,
+     0.0
+    ],
+    "treetrunk": [
+     3,
+     0.0
+    ],
+    "uncollected (single uploads)": [
+     11,
+     0.0
+    ],
+    "unknown": [
+     2,
+     0.0
+    ]
+   }
+  },
+  "Legacy head (MLP trained on generated audio)": {
+   "n": 23,
+   "accuracy": 0.0,
+   "accuracyCI95": [
+    0.0,
+    0.0
+   ],
+   "balancedAccuracy": 0.0,
+   "macroF1": 0.0,
+   "macroF1CI95": [
+    0.0,
+    0.0
+   ],
+   "top3": 0.17391304347826086,
+   "perClass": {
+    "afrobeat": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "amapiano": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "baiao": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "bhangra": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "dabke": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "gamelan-kotekan": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "gnawa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "highlife": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 4
+    },
+    "rachenitsa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "reggae-one-drop": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "samba": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "son-clave": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    }
+   },
+   "confusion": {
+    "classes": [
+     "afrobeat",
+     "amapiano",
+     "baiao",
+     "bhangra",
+     "dabke",
+     "gamelan-kotekan",
+     "gnawa",
+     "highlife",
+     "rachenitsa",
+     "reggae-one-drop",
+     "samba",
+     "son-clave"
+    ],
+    "matrix": [
+     [
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      2,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "riskCoverage": [
+    {
+     "threshold": 0.0,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.2346337316473308,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.28115408553528193,
+     "coverage": 0.9565217391304348,
+     "accepted": 22,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.3241541370002355,
+     "coverage": 0.9130434782608695,
+     "accepted": 21,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.32581684796887966,
+     "coverage": 0.8695652173913043,
+     "accepted": 20,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.41769756777719513,
+     "coverage": 0.8260869565217391,
+     "accepted": 19,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.4984685389547979,
+     "coverage": 0.782608695652174,
+     "accepted": 18,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.5592367801090201,
+     "coverage": 0.7391304347826086,
+     "accepted": 17,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.593046528238164,
+     "coverage": 0.6956521739130435,
+     "accepted": 16,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.6072085582034369,
+     "coverage": 0.6521739130434783,
+     "accepted": 15,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.6120559054918994,
+     "coverage": 0.6086956521739131,
+     "accepted": 14,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7314823138498386,
+     "coverage": 0.5652173913043478,
+     "accepted": 13,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7476649295340121,
+     "coverage": 0.5217391304347826,
+     "accepted": 12,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7588368666530797,
+     "coverage": 0.4782608695652174,
+     "accepted": 11,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.7695325990032893,
+     "coverage": 0.43478260869565216,
+     "accepted": 10,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.8743092354720597,
+     "coverage": 0.391304347826087,
+     "accepted": 9,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.8890410403457059,
+     "coverage": 0.34782608695652173,
+     "accepted": 8,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9084288234420904,
+     "coverage": 0.30434782608695654,
+     "accepted": 7,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9316520677114188,
+     "coverage": 0.2608695652173913,
+     "accepted": 6,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9549226222566138,
+     "coverage": 0.21739130434782608,
+     "accepted": 5,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9658483268532999,
+     "coverage": 0.17391304347826086,
+     "accepted": 4,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9766354711086893,
+     "coverage": 0.13043478260869565,
+     "accepted": 3,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9852916189576244,
+     "coverage": 0.08695652173913043,
+     "accepted": 2,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.9979571791120949,
+     "coverage": 0.043478260869565216,
+     "accepted": 1,
+     "selective_accuracy": 0.0
+    }
+   ],
+   "ood": 0,
+   "oodCorrect": 0,
+   "items": [
+    {
+     "path": "afrobeat/Rufus-en-Frreedonia.mp3",
+     "truth": "afrobeat",
+     "predicted": "amapiano",
+     "score": 0.28115408553528193,
+     "margin": 0.05209051752515828,
+     "ranked": [
+      "amapiano",
+      "reggae-one-drop",
+      "mbalax"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/Amapiano.mp3",
+     "truth": "amapiano",
+     "predicted": "reggae-one-drop",
+     "score": 0.6120559054918994,
+     "margin": 0.34612518912578377,
+     "ranked": [
+      "reggae-one-drop",
+      "cumbia",
+      "baiao"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/vybraah-never-give-up.mp3",
+     "truth": "amapiano",
+     "predicted": "reggae-one-drop",
+     "score": 0.9852916189576244,
+     "margin": 0.9809406847461571,
+     "ranked": [
+      "reggae-one-drop",
+      "gnawa",
+      "son-clave"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/MulherRendeiraAsaBranca80bpm.ogg",
+     "truth": "baiao",
+     "predicted": "dabke",
+     "score": 0.9316520677114188,
+     "margin": 0.8975643459443633,
+     "ranked": [
+      "dabke",
+      "gamelan-kotekan",
+      "teental"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/jamendo-064009.mp3",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.9549226222566138,
+     "margin": 0.9372748785011331,
+     "ranked": [
+      "highlife",
+      "mbalax",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/lainsula1_carta_celeste.mp3",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.593046528238164,
+     "margin": 0.38862551081396557,
+     "ranked": [
+      "highlife",
+      "maqsum",
+      "gnawa"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhanFract.mp3",
+     "truth": "bhangra",
+     "predicted": "afrobeat",
+     "score": 0.2346337316473308,
+     "margin": 0.015905618764550156,
+     "ranked": [
+      "afrobeat",
+      "samba",
+      "son-clave"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhangraBytes.mp3",
+     "truth": "bhangra",
+     "predicted": "son-clave",
+     "score": 0.32581684796887966,
+     "margin": 0.0841821615381822,
+     "ranked": [
+      "son-clave",
+      "makossa",
+      "samba"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/tradtionaldancingmoves.mp3",
+     "truth": "bhangra",
+     "predicted": "makossa",
+     "score": 0.3241541370002355,
+     "margin": 0.011793798158320379,
+     "ranked": [
+      "makossa",
+      "gamelan-kotekan",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "dabke/village-levantine-dabke-music.mp3",
+     "truth": "dabke",
+     "predicted": "reggae-one-drop",
+     "score": 0.41769756777719513,
+     "margin": 0.03968610751294327,
+     "ranked": [
+      "reggae-one-drop",
+      "teental",
+      "mbalax"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Fujichia_Wogams_AutonomousBummer.mp3",
+     "truth": "gamelan-kotekan",
+     "predicted": "gnawa",
+     "score": 0.7695325990032893,
+     "margin": 0.686405624210523,
+     "ranked": [
+      "gnawa",
+      "dabke",
+      "gamelan-kotekan"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Kotekant.ogg",
+     "truth": "gamelan-kotekan",
+     "predicted": "soukous",
+     "score": 0.7588368666530797,
+     "margin": 0.5326908409460092,
+     "ranked": [
+      "soukous",
+      "mbalax",
+      "afrobeat"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gnawa/AL-AHZAR.mp3",
+     "truth": "gnawa",
+     "predicted": "baiao",
+     "score": 0.7314823138498386,
+     "margin": 0.5146588394275524,
+     "ranked": [
+      "baiao",
+      "gamelan-kotekan",
+      "afrobeat"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/BBraveSelfFulfillingProphecy10.mp3",
+     "truth": "highlife",
+     "predicted": "afrobeat",
+     "score": 0.9658483268532999,
+     "margin": 0.9404776310203138,
+     "ranked": [
+      "afrobeat",
+      "samba",
+      "gamelan-kotekan"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Elf-Girl-001-Through-009-MP3s-320kbps.mp3",
+     "truth": "highlife",
+     "predicted": "afrobeat",
+     "score": 0.6072085582034369,
+     "margin": 0.40978354304170417,
+     "ranked": [
+      "afrobeat",
+      "gamelan-kotekan",
+      "maqsum"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Skido1WonkoaprodBySkido.ogg",
+     "truth": "highlife",
+     "predicted": "cumbia",
+     "score": 0.8743092354720597,
+     "margin": 0.7837868603857587,
+     "ranked": [
+      "cumbia",
+      "dabke",
+      "teental"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/reas7d-0168.mp3",
+     "truth": "highlife",
+     "predicted": "baiao",
+     "score": 0.9979571791120949,
+     "margin": 0.996688527928207,
+     "ranked": [
+      "baiao",
+      "teental",
+      "highlife"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "rachenitsa/FortyVirginsByMontiKarus.ogg",
+     "truth": "rachenitsa",
+     "predicted": "dabke",
+     "score": 0.8890410403457059,
+     "margin": 0.8080793607115786,
+     "ranked": [
+      "dabke",
+      "reggae-one-drop",
+      "teental"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/Droegenbwoys-Enuff.ogg",
+     "truth": "reggae-one-drop",
+     "predicted": "highlife",
+     "score": 0.9084288234420904,
+     "margin": 0.876301217882424,
+     "ranked": [
+      "highlife",
+      "gamelan-kotekan",
+      "makossa"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-130073.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "afrobeat",
+     "score": 0.7476649295340121,
+     "margin": 0.675643923307029,
+     "ranked": [
+      "afrobeat",
+      "reggae-one-drop",
+      "amapiano"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-308393.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "highlife",
+     "score": 0.9766354711086893,
+     "margin": 0.9673065221956202,
+     "ranked": [
+      "highlife",
+      "mbalax",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "samba/futur-samba.mp3",
+     "truth": "samba",
+     "predicted": "gamelan-kotekan",
+     "score": 0.4984685389547979,
+     "margin": 0.021918480452947475,
+     "ranked": [
+      "gamelan-kotekan",
+      "highlife",
+      "gnawa"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "son-clave/jamendo-145973.mp3",
+     "truth": "son-clave",
+     "predicted": "highlife",
+     "score": 0.5592367801090201,
+     "margin": 0.30681960499440375,
+     "ranked": [
+      "highlife",
+      "gnawa",
+      "gamelan-kotekan"
+     ],
+     "config": "",
+     "ood": false
+    }
+   ],
+   "bySource": {
+    "cratediggers": [
+     1,
+     0.0
+    ],
+    "hifidelity_potpourri": [
+     1,
+     0.0
+    ],
+    "jamendo-albums": [
+     4,
+     0.0
+    ],
+    "ourmedia": [
+     1,
+     0.0
+    ],
+    "treetrunk": [
+     3,
+     0.0
+    ],
+    "uncollected (single uploads)": [
+     11,
+     0.0
+    ],
+    "unknown": [
+     2,
+     0.0
+    ]
+   }
+  },
+  "Class frequency (no audio at all)": {
+   "n": 23,
+   "accuracy": 0.0,
+   "accuracyCI95": [
+    0.0,
+    0.0
+   ],
+   "balancedAccuracy": 0.0,
+   "macroF1": 0.0,
+   "macroF1CI95": [
+    0.0,
+    0.0
+   ],
+   "top3": 0.17391304347826086,
+   "perClass": {
+    "afrobeat": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "amapiano": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "baiao": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "bhangra": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "dabke": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "gamelan-kotekan": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 2
+    },
+    "gnawa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "highlife": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 4
+    },
+    "rachenitsa": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "reggae-one-drop": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 3
+    },
+    "samba": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    },
+    "son-clave": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "support": 1
+    }
+   },
+   "confusion": {
+    "classes": [
+     "afrobeat",
+     "amapiano",
+     "baiao",
+     "bhangra",
+     "dabke",
+     "gamelan-kotekan",
+     "gnawa",
+     "highlife",
+     "rachenitsa",
+     "reggae-one-drop",
+     "samba",
+     "son-clave"
+    ],
+    "matrix": [
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    ]
+   },
+   "riskCoverage": [
+    {
+     "threshold": 0.0,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.13636363636363635,
+     "coverage": 1.0,
+     "accepted": 23,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.18181818181818182,
+     "coverage": 0.8260869565217391,
+     "accepted": 19,
+     "selective_accuracy": 0.0
+    },
+    {
+     "threshold": 0.2,
+     "coverage": 0.13043478260869565,
+     "accepted": 3,
+     "selective_accuracy": 0.0
+    }
+   ],
+   "ood": 0,
+   "oodCorrect": 0,
+   "items": [
+    {
+     "path": "gnawa/AL-AHZAR.mp3",
+     "truth": "gnawa",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/BBraveSelfFulfillingProphecy10.mp3",
+     "truth": "highlife",
+     "predicted": "baiao",
+     "score": 0.13636363636363635,
+     "margin": 0.0,
+     "ranked": [
+      "baiao",
+      "highlife",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/jamendo-064009.mp3",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "reggae-one-drop",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "samba/futur-samba.mp3",
+     "truth": "samba",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/Droegenbwoys-Enuff.ogg",
+     "truth": "reggae-one-drop",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "son-clave/jamendo-145973.mp3",
+     "truth": "son-clave",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Kotekant.ogg",
+     "truth": "gamelan-kotekan",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "dabke/village-levantine-dabke-music.mp3",
+     "truth": "dabke",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/lainsula1_carta_celeste.mp3",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "reggae-one-drop",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "rachenitsa/FortyVirginsByMontiKarus.ogg",
+     "truth": "rachenitsa",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Skido1WonkoaprodBySkido.ogg",
+     "truth": "highlife",
+     "predicted": "baiao",
+     "score": 0.13636363636363635,
+     "margin": 0.0,
+     "ranked": [
+      "baiao",
+      "highlife",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/Elf-Girl-001-Through-009-MP3s-320kbps.mp3",
+     "truth": "highlife",
+     "predicted": "baiao",
+     "score": 0.13636363636363635,
+     "margin": 0.0,
+     "ranked": [
+      "baiao",
+      "highlife",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-130073.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhanFract.mp3",
+     "truth": "bhangra",
+     "predicted": "highlife",
+     "score": 0.2,
+     "margin": 0.05000000000000002,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/BhangraBytes.mp3",
+     "truth": "bhangra",
+     "predicted": "highlife",
+     "score": 0.2,
+     "margin": 0.05000000000000002,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "bhangra/tradtionaldancingmoves.mp3",
+     "truth": "bhangra",
+     "predicted": "highlife",
+     "score": 0.2,
+     "margin": 0.05000000000000002,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "highlife/reas7d-0168.mp3",
+     "truth": "highlife",
+     "predicted": "baiao",
+     "score": 0.13636363636363635,
+     "margin": 0.0,
+     "ranked": [
+      "baiao",
+      "highlife",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "reggae-one-drop/jamendo-308393.mp3",
+     "truth": "reggae-one-drop",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "afrobeat/Rufus-en-Frreedonia.mp3",
+     "truth": "afrobeat",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/vybraah-never-give-up.mp3",
+     "truth": "amapiano",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "gamelan-kotekan/Fujichia_Wogams_AutonomousBummer.mp3",
+     "truth": "gamelan-kotekan",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "amapiano/Amapiano.mp3",
+     "truth": "amapiano",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "baiao",
+      "reggae-one-drop"
+     ],
+     "config": "",
+     "ood": false
+    },
+    {
+     "path": "baiao/MulherRendeiraAsaBranca80bpm.ogg",
+     "truth": "baiao",
+     "predicted": "highlife",
+     "score": 0.18181818181818182,
+     "margin": 0.04545454545454547,
+     "ranked": [
+      "highlife",
+      "reggae-one-drop",
+      "bhangra"
+     ],
+     "config": "",
+     "ood": false
+    }
+   ],
+   "bySource": {
+    "cratediggers": [
+     1,
+     0.0
+    ],
+    "hifidelity_potpourri": [
+     1,
+     0.0
+    ],
+    "jamendo-albums": [
+     4,
+     0.0
+    ],
+    "ourmedia": [
+     1,
+     0.0
+    ],
+    "treetrunk": [
+     3,
+     0.0
+    ],
+    "uncollected (single uploads)": [
+     11,
+     0.0
+    ],
+    "unknown": [
+     2,
+     0.0
+    ]
+   }
+  }
+ },
+ "head": {
+  "path": "train\\rhythm-head.joblib",
+  "deployed": true,
+  "deployReason": "nested top-3 0.26 vs the best baseline (Legacy head (MLP trained on generated audio)) 0.17: better, so it is the live head",
+  "model": "gradient-boosting",
+  "features": "rhythm",
+  "assertNames": false,
+  "assertReason": "labels are unverified, or no score floor reached 80% selective agreement with metadata labels on held-out data",
+  "minScore": 1.01,
+  "minMargin": 0.1,
+  "oodThreshold": 25.34
+ }
+}

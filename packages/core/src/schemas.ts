@@ -12,6 +12,39 @@ export type Meter = z.infer<typeof Meter>;
 export const LabelSource = z.enum(['classifier', 'zero_shot', 'user']);
 export type LabelSource = z.infer<typeof LabelSource>;
 
+/** named: the analyser stands behind the label. uncertain: ranked candidates
+ *  it will not assert. unknown: nothing meaningful to suggest. */
+export const LabelState = z.enum(['named', 'uncertain', 'unknown']);
+export type LabelState = z.infer<typeof LabelState>;
+
+/** Whether scores are calibrated probabilities. The UI must not present an
+ *  uncalibrated score as a probability. */
+export const ConfidenceKind = z.enum(['calibrated', 'uncalibrated']);
+export type ConfidenceKind = z.infer<typeof ConfidenceKind>;
+
+/** How the meter was arrived at: a plain count of beats per bar, or a
+ *  refinement from uneven beat lengths (additive) or triplet subdivision. */
+export const MeterBasis = z.enum(['pulse-count', 'additive', 'compound', 'default']);
+export type MeterBasis = z.infer<typeof MeterBasis>;
+
+export const LabelCandidate = z.object({
+  slug: z.string(),
+  score: z.number().min(0).max(1),
+});
+export type LabelCandidate = z.infer<typeof LabelCandidate>;
+
+/** Mirror of NamingDetail in services/rhythm/rhythm/models.py. */
+export const NamingDetail = z.object({
+  state: LabelState,
+  candidates: z.array(LabelCandidate).max(5),
+  confidenceKind: ConfidenceKind,
+  model: z.string(),
+  reason: z.string(),
+  explanation: z.string(),
+  meterBasis: MeterBasis,
+});
+export type NamingDetail = z.infer<typeof NamingDetail>;
+
 export const TaxonomyEntry = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   displayName: z.string().min(1),
@@ -40,6 +73,9 @@ export const RhythmProfile = z.object({
   label: z.string().nullable(),
   labelConfidence: z.number().min(0).max(1),
   labelSource: LabelSource,
+  /** How the name was decided, or why there is none. Present on every profile
+   *  from rhythm@1.2.0; nullish so older stored profiles still parse. */
+  naming: NamingDetail.nullish(),
 });
 export type RhythmProfile = z.infer<typeof RhythmProfile>;
 

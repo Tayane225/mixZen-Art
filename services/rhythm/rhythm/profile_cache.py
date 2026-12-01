@@ -43,10 +43,12 @@ def cache_dir() -> Path:
     return base / "profiles"
 
 
-def cache_key(upload: bytes, taxonomy: Sequence[Mapping[str, str]]) -> str:
+def cache_key(
+    upload: bytes, taxonomy: Sequence[Mapping[str, str]], naming: str = "zero-shot"
+) -> str:
     """A content hash over everything that can change the answer.
 
-    Three parts, and all three are load-bearing:
+    Four parts, and all four are load-bearing:
 
     - the raw upload bytes, which is what makes a hit the same file rather than
       a similar one;
@@ -55,7 +57,11 @@ def cache_key(upload: bytes, taxonomy: Sequence[Mapping[str, str]]) -> str:
     - the taxonomy descriptions, because the label is a nearest-neighbour match
       against those strings. The taxonomy is still being edited, and a stale
       label would not fail loudly - it would name the rhythm wrong, which is
-      worse than being slow.
+      worse than being slow;
+    - the naming model's identity (warmup.naming_identity: "zero-shot" or the
+      head file's content hash). Without it, replacing a trained head kept
+      serving the previous model's labels for every file analysed before the
+      swap, because neither the bytes nor the analyser version had changed.
 
     Each part is length-prefixed before hashing, as in embed.py: plain
     concatenation would let two different taxonomies whose descriptions differ
@@ -68,6 +74,7 @@ def cache_key(upload: bytes, taxonomy: Sequence[Mapping[str, str]]) -> str:
         digest.update(part)
 
     absorb(ANALYZER_VERSION.encode("utf-8"))
+    absorb(naming.encode("utf-8"))
     absorb(upload)
     for entry in taxonomy:
         absorb(entry["description"].encode("utf-8"))

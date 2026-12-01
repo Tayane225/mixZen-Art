@@ -78,6 +78,11 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "PTH"]
 
+[tool.ruff.lint.per-file-ignores]
+# One self-contained page template (HTML, CSS and a little JS) lives in a
+# Python string; wrapping its lines would make the markup harder to read.
+"eval/verify_labels.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true

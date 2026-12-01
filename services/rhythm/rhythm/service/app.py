@@ -129,21 +129,21 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
     """
     import numpy as np
 
-    # The widening rule is a measurement policy owned by analyze.py. Restating
-    # it here would let the service and the offline analyser disagree about what
-    # counts as a usable grid, with neither of them changing.
-    from rhythm.analyze import _grid_is_thin
+    # The widening rule, the meter refinement and the naming step are
+    # measurement policy owned by analyze.py and naming.py. Restating them here
+    # would let the service and the offline analyser disagree, with neither of
+    # them changing.
+    from rhythm.analyze import _grid_is_thin, measure_meter, naming_detail
     from rhythm.beats import NoBeatDetectedError, pulses_per_bar, track_beats
-    from rhythm.classify import build_features
     from rhythm.decode import MAX_UPLOAD_DURATION_SEC, UnsupportedAudioError, decode
     from rhythm.embed import embed_audio
     from rhythm.excerpt import EXCERPT_SEC, WIDENED_EXCERPT_SEC, choose_excerpt
     from rhythm.groove import analyze_groove
-    from rhythm.meter import detect_meter
-    from rhythm.models import ANALYSIS_SAMPLE_RATE, LabelSource, RhythmProfile
+    from rhythm.models import ANALYSIS_SAMPLE_RATE, RhythmProfile
+    from rhythm.naming import GrooveReading, name_rhythm
+    from rhythm.rhythm_features import extract_rhythm_structure
     from rhythm.tempo import estimate_tempo
     from rhythm.version import ANALYZER_VERSION
-    from rhythm.zeroshot import zero_shot_label
 
     started = time.monotonic()
 
@@ -189,18 +189,20 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
         )
 
     tempo = estimate_tempo(grid)
-    meter = detect_meter(grid)
+    onsets, meter_reading = measure_meter(excerpt, sr, grid)
+    meter = meter_reading.meter
     pulses = pulses_per_bar(grid)
     yield BeatsEvent(
         tempo_bpm=float(tempo.bpm),
         tempo_confidence=float(tempo.confidence),
-        meter=meter,  # type: ignore[arg-type]  # detect_meter returns a Meter value typed str
+        meter=meter,  # type: ignore[arg-type]  # refine_meter returns a Meter value typed str
         pulses_per_bar=pulses,
         meter_measured=meter_was_measured(
             beats=int(grid.beats.size),
             downbeats=int(grid.downbeats.size),
             pulses_per_bar=pulses,
         ),
+        meter_basis=meter_reading.basis,  # type: ignore[arg-type]
     )
 
     groove = analyze_groove(excerpt, sr, grid)
@@ -216,41 +218,37 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
         syncopation_index=syncopation_index,
     )
 
+    structure = extract_rhythm_structure(
+        excerpt,
+        sr,
+        grid,
+        tempo_bpm=tempo.bpm,
+        tempo_confidence=tempo.confidence,
+        meter=meter,
+        meter_basis=meter_reading.basis,
+        onsets=onsets,
+    )
     embedding = embed_audio(excerpt, sr)
 
-    # The trained head first, zero-shot behind it: the same order and the same
-    # fallback as rhythm.analyze.analyze(). Which one answered is RECORDED
-    # rather than left to be inferred - a model's naming and a zero-shot guess
-    # are not equally trustworthy, and labelSource is the only place the
-    # difference survives the wire. Nothing in the web app reads it yet.
-    #
-    # build_features gets the UNCLIPPED swing and syncopation, because that is
-    # what train/build_dataset.py fed the head at training time. Passing the
-    # clipped pair would move a marginal recording's feature vector away from
-    # the one the model was fitted on, in this code path only.
-    head = warmup.load_head()
-    label: str | None = None
-    confidence = 0.0
-    label_source: LabelSource = "zero_shot"
-
-    if head is not None:
-        label, confidence = head.predict(
-            build_features(
-                embedding=embedding,
-                tempo_bpm=tempo.bpm,
-                meter=meter,
-                swing_ratio=groove.swing_ratio,
-                syncopation_index=groove.syncopation_index,
-                fingerprint=groove.fingerprint,
-            )
-        )
-        if label is not None:
-            label_source = "classifier"
-
-    # Reached when there is no head, and when the head declined to stand behind
-    # its own answer. Both mean the same thing to the caller.
-    if label is None:
-        label, confidence = zero_shot_label(embedding, taxonomy)
+    # One naming step, shared with rhythm.analyze.analyze(): the trained head
+    # when there is one, zero-shot otherwise, and in every case a STATE -
+    # named, uncertain or unknown - with ranked candidates and an explanation.
+    # The heads get the UNCLIPPED swing and syncopation, because that is what
+    # they were fitted on; the profile below carries the clipped pair.
+    naming = name_rhythm(
+        embedding=embedding,
+        groove=GrooveReading(
+            tempo_bpm=float(tempo.bpm),
+            tempo_confidence=float(tempo.confidence),
+            meter=meter_reading,
+            swing_ratio=float(groove.swing_ratio),
+            syncopation_index=float(groove.syncopation_index),
+            fingerprint=groove.fingerprint,
+        ),
+        structure=structure,
+        taxonomy=taxonomy,
+        head=warmup.load_head(),
+    )
 
     # Phase of the first downbeat relative to the start of the RECORDING. The
     # grid is measured against the excerpt, so the excerpt's own offset has to
@@ -268,9 +266,10 @@ def analyze_streaming(upload: bytes, taxonomy: Taxonomy) -> Iterator[AnalysisEve
         syncopation_index=syncopation_index,
         groove_fingerprint=fingerprint,
         embedding=embedding.tolist(),
-        label=label,
-        label_confidence=float(confidence),
-        label_source=label_source,
+        label=naming.label,
+        label_confidence=naming.confidence,
+        label_source=naming.source,
+        naming=naming_detail(naming, meter_reading),
     )
     yield DoneEvent(
         profile=profile,
@@ -311,18 +310,30 @@ def meter_was_measured(*, beats: int, downbeats: int, pulses_per_bar: int) -> bo
 
 
 def _decode_rejection(exc: Exception, max_duration_sec: int) -> AnalysisRejection:
-    """Sort a decode failure into the two codes the contract has for it.
+    """Sort a decode failure into the codes the contract has for it.
 
-    Message inspection, because rhythm.decode raises one exception type for
-    both conditions. It is the weakest link in this file: a reworded message in
-    decode.py would silently start reporting long files as undecodable ones.
-    A dedicated exception subclass there would fix it properly - see the report
-    accompanying this task.
+    By exception type: rhythm.decode raises a dedicated subclass for each
+    length bound, so rewording a message there can no longer silently turn a
+    long file into an "undecodable" one. A too-short file has no code of its
+    own in the contract; it is a file with too little pulse to measure, which
+    is what no_beat_detected means, and the sentence says why.
     """
-    if "longer than" in str(exc):
+    from rhythm.errors import MIN_ANALYSIS_DURATION_SEC, AudioTooLongError, AudioTooShortError
+
+    # The message check is a fallback for errors raised before the typed
+    # subclasses existed; every error decode() raises today is typed.
+    if isinstance(exc, AudioTooLongError) or (
+        not isinstance(exc, AudioTooShortError) and "longer than" in str(exc)
+    ):
         minutes = max_duration_sec // 60
         return AnalysisRejection(
             "too_long", f"That recording is longer than the {minutes}-minute limit."
+        )
+    if isinstance(exc, AudioTooShortError):
+        return AnalysisRejection(
+            "no_beat_detected",
+            f"That recording is too short to measure: at least "
+            f"{MIN_ANALYSIS_DURATION_SEC:.0f} seconds of audio are needed.",
         )
     return AnalysisRejection(
         "unsupported_codec", "The analyser could not decode that file as audio."
@@ -649,7 +660,7 @@ def create_app(
         # happens inline rather than on the executor - and BEFORE admission, so
         # a rehearsed file answers instantly even while another analysis has the
         # slot. It uses no CPU worth queueing for.
-        key = profile_cache.cache_key(upload, taxonomy)
+        key = profile_cache.cache_key(upload, taxonomy, warmup.naming_identity())
         cached = profile_cache.load(key)
         if cached is not None:
             return _ndjson(replay_events(cached))

@@ -96,6 +96,29 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           Your browser cannot play audio.
         </audio>
 
+        {listing.description ? <p className="listing-description">{listing.description}</p> : null}
+
+        {listing.videoUrl && listing.videoProvenance ? (
+          <figure className="listing-video">
+            <video
+              className="video-player"
+              controls
+              preload="metadata"
+              playsInline
+              src={listing.videoUrl}
+            >
+              Your browser cannot play video.
+            </video>
+            <figcaption className="hint">
+              {listing.videoProvenance.kind === 'ai'
+                ? `AI-generated music video — made with ${listing.videoProvenance.provider}${
+                    listing.videoProvenance.model ? ` ${listing.videoProvenance.model}` : ''
+                  } on ${formatDate(listing.videoProvenance.createdAt)}.`
+                : 'Procedural music video — cut to the beat by ffmpeg on this machine. No AI model made it.'}
+            </figcaption>
+          </figure>
+        ) : null}
+
         <div className="panel">
           <dl className="readings">
             <div>

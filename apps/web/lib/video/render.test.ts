@@ -304,6 +304,11 @@ describe('renderVideo', () => {
     expect((await profileOf({ label: 'son-clave' })).label).toBe('salsa');
   });
 
+  it('normalises hyphenated contemporary genres to their palette keys', async () => {
+    expect((await profileOf({ label: 'hip-hop' })).label).toBe('hip_hop');
+    expect((await profileOf({ label: 'drum-and-bass' })).label).toBe('drum_and_bass');
+  });
+
   it('writes a label the title card can read, for a family with no palette', async () => {
     // render.py draws label.replace("_", " ").upper(), so the separator alone
     // decides between BAIAO and BAIAO-with-a-hyphen. Families with their own

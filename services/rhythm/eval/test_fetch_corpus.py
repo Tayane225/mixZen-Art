@@ -19,13 +19,65 @@ from eval.fetch_corpus import (
     MANIFEST_FIELDS,
     AudioFile,
     CorpusClip,
+    Licence,
+    SearchHit,
     choose_audio_file,
     classify_licence,
+    implausible,
     search_subject,
     taxonomy_slugs,
     write_manifest,
 )
 from eval.run_holdout import load_manifest
+
+PUBLIC_DOMAIN = Licence("CC0-1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
+BY = Licence("CC-BY-4.0", "https://creativecommons.org/licenses/by/4.0/")
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        "1955-a-historia-do-nordeste-na-voz-de-luiz-gonzaga",
+        "1976-this-is-marijata",
+        "1977-banda-black-rio-maria-fumaca",
+    ],
+)
+def test_a_public_domain_claim_on_an_old_commercial_release_is_refused(identifier: str) -> None:
+    """Uploaders cannot release someone else's 1970s record into the public domain."""
+    hit = SearchHit(identifier, identifier, PUBLIC_DOMAIN, "baiao")
+    reason = implausible(hit)
+    assert reason is not None and "commercial release" in reason
+
+
+def test_the_same_year_prefix_under_a_cc_by_licence_is_not_refused_by_this_rule() -> None:
+    assert implausible(SearchHit("1999-home-recording", "x", BY, "samba")) is None
+
+
+def test_an_interview_about_a_genre_is_not_a_recording_of_it() -> None:
+    hit = SearchHit("ReggaeMakossaZiggyMarleyInterview", "Interview on Reggae Makossa", BY, "x")
+    reason = implausible(hit)
+    assert reason is not None and "speech" in reason
+
+
+@pytest.mark.parametrize("identifier", ["conectadosdoforro_20260504", "conectadosdoforro_202605"])
+def test_a_public_domain_claim_on_a_dated_broadcast_upload_is_refused(identifier: str) -> None:
+    reason = implausible(SearchHit(identifier, "x", PUBLIC_DOMAIN, "forró"))
+    assert reason is not None and "broadcast" in reason
+
+
+def test_a_public_domain_claim_on_a_remaster_is_refused() -> None:
+    reason = implausible(SearchHit("forrock-remasterizado-2025", "x", PUBLIC_DOMAIN, "forró"))
+    assert reason is not None and "remaster" in reason
+
+
+def test_a_website_named_reupload_is_refused_as_unclear_ownership() -> None:
+    hit = SearchHit("daro-malebouze-ici-cest-paris-www.-etoile.-app", "x", BY, "coupe decale")
+    reason = implausible(hit)
+    assert reason is not None and "ownership" in reason
+
+
+def test_an_ordinary_open_recording_passes() -> None:
+    assert implausible(SearchHit("MulherRendeiraAsaBranca80bpm", "Asa Branca", BY, "baiao")) is None
 
 TAXONOMY = Path(__file__).resolve().parents[3] / "packages" / "core" / "schema" / "taxonomy.json"
 

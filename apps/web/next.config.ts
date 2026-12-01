@@ -16,7 +16,7 @@ import type { NextConfig } from 'next';
 
 /** The origin a live track's audio streams from. Mirrors lib/generation. */
 function spaceOrigin(): string {
-  const fallback = 'https://ace-step-ace-step.hf.space';
+  const fallback = 'https://ace-music-ace-step.hf.space';
   try {
     return new URL(process.env.MIXZEN_SPACE_URL ?? fallback).origin;
   } catch {
