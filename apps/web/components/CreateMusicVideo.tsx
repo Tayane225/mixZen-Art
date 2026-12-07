@@ -10,13 +10,14 @@ import { VIDEO_STYLE_LABELS, VIDEO_STYLES, type VideoStyle } from '../lib/video/
 /**
  * Making a music video of the song just generated.
  *
- * Two kinds of video, never confused with each other: an AI video generated
- * by the LTX model from the song itself (paid, remote), and the procedural
- * video ffmpeg cuts on this machine (free, local, no AI). The AI path shows
- * the estimate - how many segments, where the cuts fall, what it costs and
- * where that price comes from - and starts nothing until the user confirms
- * that figure. Progress is the job's real progress, polled from the server;
- * the job keeps running if this page is closed.
+ * Three kinds of video, never confused with each other: scenes Claude draws
+ * and this machine animates to the beat (paid per token), an AI video the LTX
+ * model generates from the song itself (paid, remote), and the procedural
+ * video ffmpeg cuts on this machine (free, local, no AI). The paid paths show
+ * the estimate - what it costs at most and where that price comes from - and
+ * start nothing until the user confirms that figure. Progress is the job's
+ * real progress, polled from the server; the job keeps running if this page
+ * is closed.
  */
 
 type Phase = 'closed' | 'configuring' | 'confirming' | 'running' | 'done' | 'failed';
@@ -66,7 +67,7 @@ export function CreateMusicVideo({
 }) {
   const songId = track.songId ?? null;
   const [phase, setPhase] = useState<Phase>('closed');
-  const [provider, setProvider] = useState<'ltx' | 'procedural'>('ltx');
+  const [provider, setProvider] = useState<'claude' | 'ltx' | 'procedural'>('claude');
   const [style, setStyle] = useState<VideoStyle>('cinematic');
   const [prompt, setPrompt] = useState('');
   const [model, setModel] = useState<'ltx-2-5-fast' | 'ltx-2-5-pro'>('ltx-2-5-fast');
@@ -116,7 +117,7 @@ export function CreateMusicVideo({
         const next = (await response.json()) as VideoEstimate;
         setEstimate(next);
         setNote(null);
-        if (!next.available && provider === 'ltx') setNote(next.unavailableReason);
+        if (!next.available && provider !== 'procedural') setNote(next.unavailableReason);
       } catch {
         if (!controller.signal.aborted) setNote('The estimate could not be fetched.');
       }
@@ -243,8 +244,9 @@ export function CreateMusicVideo({
     );
   }
 
-  const ai = provider === 'ltx';
-  const blocked = estimate === null || (ai && !estimate.available);
+  const ltx = provider === 'ltx';
+  const paid = provider !== 'procedural';
+  const blocked = estimate === null || (paid && !estimate.available);
 
   return (
     <section className="video" aria-label="Create a music video">
@@ -258,7 +260,17 @@ export function CreateMusicVideo({
               <input
                 type="radio"
                 name="video-kind"
-                checked={ai}
+                checked={provider === 'claude'}
+                onChange={() => setProvider('claude')}
+              />{' '}
+              Designed by Claude (Anthropic API) — paid per use; Claude draws the scenes, this
+              machine animates them to the beat
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="video-kind"
+                checked={ltx}
                 onChange={() => setProvider('ltx')}
               />{' '}
               AI-generated (LTX audio-to-video) — paid, generated from your song
@@ -267,7 +279,7 @@ export function CreateMusicVideo({
               <input
                 type="radio"
                 name="video-kind"
-                checked={!ai}
+                checked={provider === 'procedural'}
                 onChange={() => setProvider('procedural')}
               />{' '}
               Procedural (ffmpeg on this machine) — free, no AI, stills cut to the beat
@@ -291,7 +303,7 @@ export function CreateMusicVideo({
               </select>
             </div>
 
-            {ai ? (
+            {ltx ? (
               <>
                 <div className="field">
                   <label htmlFor="video-model">Model</label>
@@ -336,7 +348,7 @@ export function CreateMusicVideo({
             />
           </div>
 
-          {ai ? (
+          {ltx ? (
             <label className="check">
               <input
                 type="checkbox"
@@ -351,7 +363,13 @@ export function CreateMusicVideo({
 
           {estimate !== null ? (
             <div className="estimate" aria-live="polite">
-              {ai ? (
+              {provider === 'claude' ? (
+                <p>
+                  <strong>Up to {money(estimate.costUsd)}</strong>: {estimate.planBasis}, then
+                  animated on this machine. Billed per token Claude uses, usually much less than
+                  that.
+                </p>
+              ) : ltx ? (
                 <p>
                   <strong>{money(estimate.costUsd)}</strong> estimated: {estimate.segments.length}{' '}
                   segment{estimate.segments.length === 1 ? '' : 's'} of up to{' '}
@@ -365,11 +383,11 @@ export function CreateMusicVideo({
                   a minute.
                 </p>
               )}
-              {ai && estimate.pricingSource ? (
+              {paid && estimate.pricingSource ? (
                 <p className="hint">
-                  Price from the provider’s published pricing (checked {estimate.pricingCheckedOn});
-                  each segment is rounded up to a whole second. The provider bills the account whose
-                  key is configured on this server.
+                  Price from the provider’s published pricing (checked {estimate.pricingCheckedOn})
+                  {ltx ? '; each segment is rounded up to a whole second' : ''}. The provider bills the
+                  account whose key is configured on this server.
                 </p>
               ) : null}
               {estimate.styleNote ? <p className="hint">{estimate.styleNote}</p> : null}
@@ -381,16 +399,24 @@ export function CreateMusicVideo({
               className="action-primary"
               type="button"
               disabled={blocked}
-              onClick={() => (ai ? setPhase('confirming') : void start())}
+              onClick={() => (paid ? setPhase('confirming') : void start())}
             >
-              {ai ? 'Review the cost' : 'Render the procedural video'}
+              {paid ? 'Review the cost' : 'Render the procedural video'}
             </button>
           ) : (
             <div className="confirm" role="group" aria-label="Confirm the cost">
-              <p>
-                Generate this AI video for <strong>{money(estimate?.costUsd ?? 0)}</strong>? Segments
-                already sent to the provider cannot be withdrawn, even if you cancel.
-              </p>
+              {ltx ? (
+                <p>
+                  Generate this AI video for <strong>{money(estimate?.costUsd ?? 0)}</strong>?
+                  Segments already sent to the provider cannot be withdrawn, even if you cancel.
+                </p>
+              ) : (
+                <p>
+                  Have Claude design this video, for at most{' '}
+                  <strong>{money(estimate?.costUsd ?? 0)}</strong>? Once Claude has started drawing,
+                  that request is billed even if you cancel.
+                </p>
+              )}
               <div className="row">
                 <button className="action-primary" type="button" onClick={() => void start()}>
                   Confirm and start
@@ -407,8 +433,10 @@ export function CreateMusicVideo({
       {phase === 'running' && job !== null ? (
         <div className="job" aria-live="polite">
           <p>
-            {STATUS_WORDS[job.status] ?? job.status}
-            {job.kind === 'ai' ? ` — ${job.completedSegments} of ${job.segmentCount} segments` : ''}
+            {job.provider === 'claude' && job.status === 'preparing'
+              ? 'Claude is drawing the scenes'
+              : (STATUS_WORDS[job.status] ?? job.status)}
+            {job.provider === 'ltx' ? ` — ${job.completedSegments} of ${job.segmentCount} segments` : ''}
             {job.cancelRequested && job.status !== 'cancelled' ? ' (cancelling)' : ''}
           </p>
           <progress max={1} value={job.progress} aria-label="Video progress" />

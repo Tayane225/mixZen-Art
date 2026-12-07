@@ -104,8 +104,8 @@ export async function publishSong(
     }
     videoSource = join(jobDir(job.id), job.videoFile);
     videoProvenance = {
-      kind: job.provider === 'ltx' ? 'ai' : 'procedural',
-      provider: job.provider === 'ltx' ? 'LTX' : 'ffmpeg',
+      kind: job.provider === 'procedural' ? 'procedural' : 'ai',
+      provider: job.provider === 'ltx' ? 'LTX' : job.provider === 'claude' ? 'Claude' : 'ffmpeg',
       createdAt: job.completedAt ?? new Date().toISOString(),
       ...(job.model ? { model: job.model } : {}),
     };

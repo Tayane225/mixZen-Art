@@ -22,6 +22,7 @@ import {
 import { createLtxClient, LtxError, type LtxClient } from '../ltx/client.ts';
 import { ltxSettings, MAX_DATA_URI_BYTES, POLL_INTERVAL_MS } from '../ltx/config.ts';
 import { segmentPrompt, type Energy } from '../ltx/prompt.ts';
+import { designScenes } from '../claude-scenes.ts';
 import { renderVideo } from '../render.ts';
 import {
   nextRunnableJob,
@@ -64,6 +65,8 @@ export interface RunnerDeps {
   now?: () => number;
   pollIntervalMs?: number;
   log?: (message: string) => void;
+  /** Claude's scene designer; injected in tests so no request is made. */
+  designScenes?: typeof designScenes;
 }
 
 interface Resolved {
@@ -72,6 +75,7 @@ interface Resolved {
   now: () => number;
   pollIntervalMs: number;
   log: (message: string) => void;
+  designScenes: typeof designScenes;
 }
 
 function resolve(deps: RunnerDeps): Resolved {
@@ -86,6 +90,7 @@ function resolve(deps: RunnerDeps): Resolved {
     now: deps.now ?? Date.now,
     pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
     log: deps.log ?? ((message) => console.log(`[video-jobs] ${message}`)),
+    designScenes: deps.designScenes ?? designScenes,
   };
 }
 
@@ -345,7 +350,14 @@ async function assembleLtx(job: VideoJob, dir: string, songFile: string, duratio
   return final;
 }
 
-async function renderProcedural(job: VideoJob, song: Song, dir: string, songFile: string, durationSec: number): Promise<string> {
+async function renderProcedural(
+  job: VideoJob,
+  song: Song,
+  dir: string,
+  songFile: string,
+  durationSec: number,
+  images: readonly string[] = [],
+): Promise<string> {
   updateJob(job.id, { status: 'generating', progress: 0.1 });
   const family = song.styleSlug ? resolveFamily(song.styleSlug) : null;
   const [low, high] = family?.typicalTempoRange ?? [0, 0];
@@ -364,7 +376,7 @@ async function renderProcedural(job: VideoJob, song: Song, dir: string, songFile
       pulsesPerBar: song.pulsesPerBar ?? 4,
       label: song.styleSlug,
     },
-    { audioFile: songFile, outFile: out },
+    { audioFile: songFile, outFile: out, images },
   );
   updateJob(job.id, { status: 'assembling', progress: 0.92 });
   await validateFinal(out, durationSec, 30);
@@ -398,8 +410,21 @@ export async function processJob(job: VideoJob, deps: RunnerDeps = {}): Promise<
     const durationSec = songInfo.audio?.durationSec || songInfo.durationSec;
 
     let final: string;
+    let claudeCostUsd = 0;
     if (job.provider === 'procedural') {
       final = await renderProcedural(job, song, dir, songFile, durationSec);
+    } else if (job.provider === 'claude') {
+      updateJob(job.id, { status: 'preparing', progress: 0.05 });
+      const scenes = await r.designScenes({
+        brief: job.brief ?? '',
+        title: song.title,
+        durationSec,
+        dir: join(dir, 'scenes'),
+      });
+      claudeCostUsd = scenes.costUsd;
+      r.log(`job ${job.id}: Claude (${scenes.model}) drew ${scenes.images.length} scenes for $${scenes.costUsd.toFixed(3)}`);
+      checkCancel(job.id);
+      final = await renderProcedural(job, song, dir, songFile, durationSec, scenes.images);
     } else {
       if (!(await generateLtx(job, dir, songFile, r))) return;
       final = await assembleLtx(job, dir, songFile, durationSec);
@@ -417,7 +442,7 @@ export async function processJob(job: VideoJob, deps: RunnerDeps = {}): Promise<
       actualCostUsd:
         job.provider === 'ltx' && job.pricePerSecondUsd !== null
           ? Math.ceil(billed * job.pricePerSecondUsd * 100 - 1e-9) / 100
-          : 0,
+          : Math.ceil(claudeCostUsd * 100) / 100,
       completedAt: new Date().toISOString(),
       errorCode: null,
       errorMessage: null,

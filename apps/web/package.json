@@ -15,17 +15,20 @@
     "generate-training-set": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/generate-training-set.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@repo/core": "workspace:*",
+    "@resvg/resvg-js": "2.6.2",
     "next": "16.3.3",
     "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "react-dom": "19.2.0",
+    "zod": "4.5.4"
   },
   "devDependencies": {
     "@types/node": "^22",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.1",
+    "tsx": "4.20.3",
     "typescript": "5.9.2",
-    "vitest": "4.1.11",
-    "tsx": "4.20.3"
+    "vitest": "4.1.11"
   }
 }

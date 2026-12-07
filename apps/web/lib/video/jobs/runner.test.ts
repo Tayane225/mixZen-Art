@@ -236,6 +236,56 @@ describe.skipIf(!hasFfmpeg())('music-video job runner (real ffmpeg, fake provide
     expect(segmentsOf(id)[0]?.attempts).toBe(2);
   }, 180_000);
 
+  it('animates the scenes Claude drew over the ORIGINAL song, and records what they cost', async () => {
+    process.env['ANTHROPIC_API_KEY'] = 'test-key';
+    try {
+      const { job } = await createVideoJob(
+        song,
+        'creator-a',
+        readOptions({ provider: 'claude', style: 'abstract', prompt: 'red rooms' }),
+        `key-${Math.random()}`,
+        1,
+      );
+      const asked: string[] = [];
+      // Stands in for Claude: three plain red stills, so the frames can be told
+      // apart from the procedural backdrops (samba's palette has no red).
+      const designScenes = async (request: { brief: string; dir: string }) => {
+        asked.push(request.brief);
+        await mkdir(request.dir, { recursive: true });
+        const images: string[] = [];
+        for (const index of [0, 1, 2]) {
+          const file = join(request.dir, `scene-${index}.png`);
+          await runTool('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0xc81e1e:s=864x486', '-frames:v', '1', file]);
+          images.push(file);
+        }
+        return { images, costUsd: 0.1234, model: 'claude-opus-5-5' };
+      };
+      await runPending({ sleep: async () => {}, pollIntervalMs: 0, log: () => {}, designScenes });
+
+      const done = getJob(job.id);
+      expect(done?.status).toBe('completed');
+      expect(done?.actualCostUsd).toBe(0.13);
+      expect(asked[0]).toContain('red rooms');
+
+      const final = join(jobDir(job.id), done?.videoFile ?? '');
+      const info = await probe(final);
+      expect(Math.abs((info.video?.durationSec ?? 0) - SONG_SEC)).toBeLessThan(0.5);
+      const audio = await audioOf(final);
+      expect(power(audio.subarray(8000 * 2, 8000 * 4), 8000, SONG_HZ)).toBeGreaterThan(0);
+
+      // The average colour of a frame mid-song is the scenes' red.
+      const { stdout } = await runTool('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-ss', '10', '-i', final, '-frames:v', '1',
+        '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
+      ]);
+      const [red = 0, green = 0, blue = 0] = stdout;
+      expect(red).toBeGreaterThan(green + 40);
+      expect(red).toBeGreaterThan(blue + 40);
+    } finally {
+      delete process.env['ANTHROPIC_API_KEY'];
+    }
+  }, 300_000);
+
   it('cancels a job before anything is submitted', async () => {
     const id = await newJob();
     requestCancel(id);

@@ -47,12 +47,12 @@ export interface SongRequest {
 }
 
 /**
- * The route's own ceiling is 120 seconds and it reports its own failures well.
+ * The route's own ceiling is 300 seconds and it reports its own failures well.
  * Giving up first would replace "no generator answered, these were tried" with
  * "the request timed out", which says strictly less. This budget exists only so
  * that a server which never answers at all does not hang the screen forever.
  */
-const REQUEST_BUDGET_MS = 150_000;
+const REQUEST_BUDGET_MS = 310_000;
 
 /** Thrown for anything the user can act on. The message is shown verbatim. */
 export class RequestFailed extends Error {

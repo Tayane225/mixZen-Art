@@ -106,6 +106,12 @@ export interface RenderOptions {
   audioFile?: string;
   /** Where to write the mp4. The result's videoUrl is empty when this is set. */
   outFile?: string;
+  /**
+   * Stills to use as the scenes instead of procedural backdrops (render.py
+   * --images). Absolute paths written by a trusted SERVER caller, never taken
+   * from a request body.
+   */
+  images?: readonly string[];
 }
 
 /**
@@ -125,6 +131,7 @@ interface RenderProfile {
 
 interface Job {
   audioFile: string;
+  images: readonly string[];
   outFile: string | null;
   publicDir: string;
   python: string;
@@ -194,6 +201,7 @@ function prepare(request: VideoRequest, options: RenderOptions): Job {
 
   return {
     audioFile,
+    images: options.images ?? [],
     outFile: options.outFile ?? null,
     publicDir,
     python: options.pythonPath ?? DEFAULT_PYTHON_PATH,
@@ -341,6 +349,7 @@ function runRenderer(job: Job, profileFile: string, outFile: string): Promise<vo
     // render.py draws no title card without one, which is what an untitled
     // track should get — better than a card reading "Untitled".
     if (job.title !== '') args.push('--title', job.title);
+    if (job.images.length > 0) args.push('--images', ...job.images);
 
     let child: RenderProcess;
     try {

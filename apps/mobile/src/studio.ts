@@ -46,7 +46,7 @@ export interface Listing {
 }
 
 export interface VideoOptions {
-  provider: 'ltx' | 'procedural';
+  provider: 'claude' | 'procedural';
   style: string;
   prompt: string;
   model: 'ltx-2-5-fast' | 'ltx-2-5-pro';

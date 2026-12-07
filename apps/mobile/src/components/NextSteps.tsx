@@ -78,7 +78,7 @@ export function NextSteps({ track, title }: { track: GeneratedTrack; title: stri
   const [publishNote, setPublishNote] = useState<string | null>(null);
 
   const options: VideoOptions = {
-    provider: ai ? 'ltx' : 'procedural',
+    provider: ai ? 'claude' : 'procedural',
     style: 'cinematic',
     prompt,
     model: 'ltx-2-5-fast',
@@ -161,7 +161,9 @@ export function NextSteps({ track, title }: { track: GeneratedTrack; title: stri
               <View style={styles.row}>
                 <Switch value={ai} onValueChange={setAi} />
                 <Text style={styles.body}>
-                  {ai ? 'AI-generated (LTX) — paid' : 'Procedural (ffmpeg on the studio) — free, no AI'}
+                  {ai
+                    ? 'Designed by Claude — paid per use; Claude draws the scenes'
+                    : 'Procedural (ffmpeg on the studio) — free, no AI'}
                 </Text>
               </View>
               <TextInput
@@ -175,7 +177,7 @@ export function NextSteps({ track, title }: { track: GeneratedTrack; title: stri
               {estimate !== null ? (
                 <Text style={styles.body}>
                   {ai
-                    ? `${cost} estimated: ${estimate.segments} segment(s), ${estimate.billedSeconds}s at $${estimate.pricePerSecondUsd.toFixed(2)}/s (${estimate.planBasis}).`
+                    ? `Up to ${cost}: ${estimate.planBasis}. Billed per token Claude uses, usually much less.`
                     : 'Free: rendered on the studio machine.'}
                 </Text>
               ) : null}
@@ -183,8 +185,8 @@ export function NextSteps({ track, title }: { track: GeneratedTrack; title: stri
               {confirming ? (
                 <>
                   <Text style={styles.body}>
-                    Generate this AI video for {cost}? Segments already sent to the provider cannot be
-                    withdrawn.
+                    Have Claude design this video, for at most {cost}? Once Claude has started
+                    drawing, that request is billed even if you cancel.
                   </Text>
                   <View style={styles.row}>
                     <Button label="Confirm and start" onPress={() => void start()} />
@@ -203,7 +205,7 @@ export function NextSteps({ track, title }: { track: GeneratedTrack; title: stri
             <>
               <Text style={styles.body}>
                 {STATUS[job.status] ?? job.status}
-                {job.kind === 'ai' ? ` — ${job.completedSegments} of ${job.segmentCount} segments` : ''}
+                {job.segmentCount > 1 ? ` — ${job.completedSegments} of ${job.segmentCount} segments` : ''}
               </Text>
               <View style={styles.bar}>
                 <View style={[styles.barFill, { width: `${Math.round(job.progress * 100)}%` }]} />

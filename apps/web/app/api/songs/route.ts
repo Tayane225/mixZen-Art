@@ -11,9 +11,8 @@ import { RhythmProfile } from '@repo/core/schemas.ts';
 import { MAX_DURATION_SEC, MIN_DURATION_SEC } from '@repo/core/constants.ts';
 
 import { createCacheBackend } from '../../../lib/generation/cache.ts';
-import { generateLayeredWithReasons, generationBudgetMs } from '../../../lib/generation/layered.ts';
-import { createMirrorBackend } from '../../../lib/generation/mirror.ts';
-import { createZeroGpuBackend } from '../../../lib/generation/zerogpu.ts';
+import { createClaudeBackend } from '../../../lib/generation/claude-music.ts';
+import { generateLayeredWithReasons } from '../../../lib/generation/layered.ts';
 import {
   GenerationUnavailable,
   type GeneratedTrack,
@@ -28,10 +27,13 @@ import { insertSong, setSongAudio, type Song } from '../../../lib/songs/store.ts
 
 export const runtime = 'nodejs';
 /**
- * Three layers, two of them live. The deadline below, not the sum of the
- * per-backend budgets, is what keeps this inside the platform limit.
+ * Two layers: Claude composing live, then the pre-made library. The deadline
+ * below, not the budget, is what keeps this inside the platform limit.
  */
 export const maxDuration = 300;
+
+/** Claude writing a score usually takes well under a minute; this is the ceiling. */
+const COMPOSE_BUDGET_MS = 240_000;
 
 const DEFAULT_DURATION_SEC = 60;
 const MAX_LYRICS_CHARS = 4000;
@@ -213,21 +215,16 @@ export async function POST(request: Request) {
     // chose, then what was measured; an unnamed measurement has no cache to
     // fall back to, and saying so beats serving an unrelated groove.
     rhythmSlug: family?.slug ?? named?.slug ?? '',
+    tempoBpm: briefTempo,
+    meter: briefMeter,
   };
 
-  // Two live addresses for the same model. The mirror answers today; the
-  // canonical Space has refused every job since 2026-12-01 even with a valid
-  // token, so it is kept but no longer trusted to go first. Demo mode hides
-  // both behind the library, as before.
-  const mirror = createMirrorBackend({
-    token: process.env['HF_TOKEN'],
-  });
-  const live = createZeroGpuBackend({
-    spaceUrl: process.env['MIXZEN_SPACE_URL'],
-    token: process.env['HF_TOKEN'],
-  });
+  // The live layer is Claude (Anthropic API) composing a score that this
+  // app's synthesizer plays. The Hugging Face backends (mirror.ts, zerogpu.ts)
+  // are no longer asked here; the pre-warm script still uses them.
+  const claude = createClaudeBackend();
   const cache = createCacheBackend();
-  const liveBackends = [mirror, live] as const;
+  const liveBackends = [claude] as const;
 
   // Demo mode puts the cache first: in a room with no usable network, waiting
   // out the live layer's budget before every single track is the failure this
@@ -239,7 +236,7 @@ export async function POST(request: Request) {
   let libraryReason: string | undefined;
   try {
     const answered = await generateLayeredWithReasons(generation, backends, {
-      budgetMs: generationBudgetMs(durationSec),
+      budgetMs: COMPOSE_BUDGET_MS,
       // Leaves the last 45 seconds of the route's 300 for keeping the audio,
       // writing the record and answering, even if both live layers burn theirs.
       deadlineMs: 255_000,

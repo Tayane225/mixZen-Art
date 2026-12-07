@@ -43,7 +43,7 @@ import { boneFaint, boneSoft, color, fontData, radius } from './src/theme.ts';
 type Tone = 'idle' | 'working' | 'error';
 
 const IDLE_MESSAGE =
-  'Nothing generated yet. Generation takes about twenty seconds and says which layer answered.';
+  'Nothing generated yet. Claude writes the score and the studio plays it, in a minute or two; it says which layer answered.';
 
 export default function App() {
   const [title, setTitle] = useState('');
@@ -75,7 +75,7 @@ export default function App() {
   async function generate(): Promise<void> {
     setTone('working');
     setTrack(null);
-    setMessage('Writing a caption from the rhythm, then generating. This takes about twenty seconds.');
+    setMessage('Asking Claude to compose in this rhythm, then playing its score. This usually takes a minute or two.');
 
     try {
       const result = await generateSong({ title, prompt, lyrics, language, rhythm });

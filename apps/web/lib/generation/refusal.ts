@@ -9,6 +9,7 @@
  */
 
 const LAYER_NAMES: Readonly<Record<string, string>> = {
+  claude: 'Claude (Anthropic API)',
   zerogpu: 'Live generator',
   mirror: 'Live generator (backup Space)',
   cache: 'Library',

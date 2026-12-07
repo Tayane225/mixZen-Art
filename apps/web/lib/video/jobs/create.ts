@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { feltPulsesPerBar, meterFromPulses } from '@repo/core/meter.ts';
 import { resolveFamily } from '@repo/core/taxonomy.ts';
 
+import { CLAUDE_MODEL, claudeConfigured, NOT_CONFIGURED, PRICING_CHECKED_ON, PRICING_URL } from '../../claude.ts';
 import { resolveAudioLocation } from '../../songs/audio.ts';
+import { sceneCount, SCENES_MAX_COST_USD } from '../claude-scenes.ts';
 import type { Song } from '../../songs/store.ts';
 import { probe } from '../assemble.ts';
 import {
@@ -55,7 +57,8 @@ export interface VideoOptions {
 /** Parse what a request asked for, filling documented defaults. Throws on nonsense. */
 export function readOptions(raw: Record<string, unknown>): VideoOptions {
   const settings = ltxSettings();
-  const provider = raw['provider'] === 'procedural' ? 'procedural' : 'ltx';
+  const provider: Provider =
+    raw['provider'] === 'procedural' || raw['provider'] === 'claude' ? raw['provider'] : 'ltx';
   const style = (VIDEO_STYLES as readonly string[]).includes(String(raw['style']))
     ? (raw['style'] as VideoStyle)
     : 'cinematic';
@@ -78,7 +81,8 @@ export interface VideoEstimate {
   /** False when the provider cannot run here (no API key); `unavailableReason` says why. */
   available: boolean;
   unavailableReason: string | null;
-  model: LtxModel | null;
+  /** An LTX model, or the Claude model that draws the scenes. */
+  model: string | null;
   resolution: string | null;
   fps: number | null;
   durationSec: number;
@@ -134,6 +138,33 @@ export async function planVideo(song: Song, options: VideoOptions): Promise<Plan
     },
     { style: options.style, userPrompt: options.userPrompt },
   );
+
+  if (options.provider === 'claude') {
+    const ready = claudeConfigured();
+    const scenes = sceneCount(durationSec);
+    return {
+      brief: brief.prompt,
+      estimate: {
+        provider: 'claude',
+        available: ready,
+        unavailableReason: ready ? null : `${NOT_CONFIGURED} The procedural video works without it.`,
+        model: CLAUDE_MODEL,
+        resolution: '1280x720',
+        fps: 30,
+        durationSec,
+        segments: [{ index: 0, startSec: 0, endSec: durationSec }],
+        planBasis: `${scenes} scenes drawn by Claude, cut on downbeats`,
+        billedSeconds: 0,
+        pricePerSecondUsd: 0,
+        // The most it can cost (every output token used); billed per token, usually far less.
+        costUsd: SCENES_MAX_COST_USD,
+        pricingSource: PRICING_URL,
+        pricingCheckedOn: PRICING_CHECKED_ON,
+        appliedStyle: brief.appliedStyle,
+        styleNote: brief.fallbackReason,
+      },
+    };
+  }
 
   if (options.provider === 'procedural') {
     return {

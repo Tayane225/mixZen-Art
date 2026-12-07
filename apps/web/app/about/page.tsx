@@ -172,20 +172,22 @@ export default function About() {
       <section className="about-step">
         <p className="about-step-n data">Step 04</p>
         <div className="about-step-body">
-          <h2>Generate the song</h2>
+          <h2>Compose the song</h2>
           <p>
-            Generation runs ACE-Step on Hugging Face’s free ZeroGPU tier: no account, no key, no
-            budget. A 60-second song comes back in about 16 seconds. Vocals can be asked for in any
-            of {SELECTABLE_LANGUAGES.length} languages. ACE-Step lists {SELECTABLE_LANGUAGES.length + 1}
-            , but the last is a sentinel meaning “work it out yourself”, which is not a choice worth
-            offering a person.
+            Claude, through the Anthropic API, writes the song as a score: sections, drum patterns
+            step by step, and bass, chord and melody lines, at exactly the tempo and meter the brief
+            gives it. This app’s own synthesizer then plays that score into audio, which is why the
+            music video’s beat grid matches the song exactly. Nothing is sung: Claude writes notes,
+            not sound, so lyrics shape the melody’s phrasing instead. It is paid per use, a few cents
+            a song.
           </p>
           <p>
-            The free tier stops answering after roughly three calls and does not say so. When that
-            happens the app plays a track generated earlier from the same kind of caption, labels it
-            as cached, and prints the date it was really made. That label is not a disclaimer bolted
-            on afterwards. A demonstration that quietly serves a pre-generated track has stopped
-            demonstrating anything.
+            When Claude cannot answer — no key on this server, a refusal, no network — the app plays a
+            track made earlier from the same kind of caption, labels it as from the library, says
+            why, and prints the date it was really made. Those library tracks were made with ACE-Step
+            and can have vocals in any of {SELECTABLE_LANGUAGES.length} languages. That label is not a
+            disclaimer bolted on afterwards. A demonstration that quietly serves a pre-made track has
+            stopped demonstrating anything.
           </p>
         </div>
       </section>

@@ -56,7 +56,10 @@ export async function POST(request: Request, context: Context) {
           (job.model ?? 'ltx-2-5-fast') as LtxModel,
           tier,
         ).costUsd
-      : 0;
+      : // A Claude video asks Claude to draw its scenes again: a new paid request.
+        job.provider === 'claude'
+        ? (job.estimatedCostUsd ?? 0)
+        : 0;
 
   const body = (await jsonObject(request)) ?? {};
   const confirmed = typeof body['confirmedCostUsd'] === 'number' ? body['confirmedCostUsd'] : null;

@@ -161,7 +161,7 @@ export default function Studio() {
   const [tone, setTone] = useState<Tone>('idle');
   const [track, setTrack] = useState<GeneratedTrack | null>(null);
   const [message, setMessage] = useState(
-    'Nothing generated yet. A one-minute track takes about twenty seconds; longer tracks take longer.',
+    'Nothing generated yet. Claude writes the score, then this machine plays it; expect a minute or two.',
   );
 
   const [run, setRun] = useState<Run | null>(null);
@@ -357,7 +357,7 @@ export default function Studio() {
     setTone('working');
     setTrack(null);
     setMessage(
-      `Writing a caption from the style, then generating ${clock(durationSec)} of music. A one-minute track usually takes about twenty seconds.`,
+      `Asking Claude to compose ${clock(durationSec)} of music in this style, then playing its score on this machine. This usually takes a minute or two.`,
     );
 
     try {
@@ -723,13 +723,18 @@ export default function Studio() {
             </p>
 
             <div className="field">
-              <label htmlFor="lyrics">Lyrics (leave empty and they’ll be written for you)</label>
+              <label htmlFor="lyrics">Lyrics (optional)</label>
               <textarea
                 id="lyrics"
                 value={lyrics}
                 onChange={(e) => setLyrics(e.target.value)}
                 placeholder={'[Verse]\nyour words here'}
               />
+              <p className="hint">
+                Claude composes the song and this app’s synthesizer plays it, so nothing is sung:
+                lyrics shape the lead melody’s phrasing. A pre-made library track may still have
+                vocals.
+              </p>
             </div>
 
             <button className="generate" type="submit" disabled={tone === 'working'}>

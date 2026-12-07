@@ -19,7 +19,7 @@ to give.
 | --- | --- | --- |
 | Compose from a prompt, an uploaded rhythm, lyrics, a title | `apps/web/app/page.tsx` → `app/api/songs/route.ts` → `packages/core/src/caption.ts` → `lib/generation/` | Type a title, a prompt and two lines of lyrics, upload a groove, press Compose. Then open **What the model was told**. Two things in that sentence are worth naming before anyone spots them: the prompt outranks the title, which is used only when there is no prompt, and the lyrics travel beside the caption rather than inside it. Everything else in it is the measurement. |
 | Recognise rhythms from around the world | `services/rhythm/rhythm/` (`beats`, `meter`, `groove`, `rhythm_features`, `embed`, `naming`, `head`, `zeroshot`), `packages/core/src/taxonomy.ts` — 20 families over 6 regions | Upload a recording. Tempo and meter land at about 10s, the wheel at 13s, the naming verdict at 18–23s — almost always *Not named*, with the reason and the closest families as suggestions. Say up front that it measures and does not name; the numbers are the claim, the suggestions are not. See the first question below. |
-| Compose in multiple languages | `packages/core/src/languages.ts` — 50 vocal languages, transcribed from ACE-Step's own `VALID_LANGUAGES` | Type two lines of lyrics, choose Portuguese, compose. The caption ends `Portuguese vocals`. The list is derived from the model's, so it cannot promise a language the model does not have. |
+| Compose in multiple languages | `packages/core/src/languages.ts` — 50 vocal languages, transcribed from ACE-Step's own `VALID_LANGUAGES`; `apps/web/lib/generation/claude-music.ts` | Say this first: **live songs are now instrumental.** Claude (Anthropic API) writes the score and the app's synthesizer plays it, and nothing in that chain can sing, so lyrics shape the melody instead. Sung vocals in those 50 languages exist only in the pre-made library, made earlier with ACE-Step; play one of those to show them. |
 | Generate music videos | `services/video/render.py`, `apps/web/lib/video/` (`jobs/`, `ltx/`, `assemble.ts`), `components/CreateMusicVideo.tsx` | **Create Music Video** under a finished track, then *Procedural*. About 2.1x realtime, so a 60-second song is about 30 seconds of waiting, with progress on screen; the result is labelled *Procedural video (ffmpeg, no AI model)*. Show the *AI* option's estimate too — segments cut on bar lines, seconds billed, price — and the line saying it is not configured: the cost is visible before anything could be spent, and nothing is ever sent without a confirmation. It has never run against the paid service; say so. |
 | A marketplace for buying and selling | `apps/web/lib/market/`, `app/market/`, `app/api/market/` | *Publish to Marketplace*: the button stays disabled until the rights box is ticked; attach the video. Then `/market`, the listing, press play. Read the line on the page out loud before anyone asks: nothing is for sale, there is no checkout and no payment. |
 | A media player | Native `<audio controls>` in `TrackResult.tsx` and `app/market/[id]/page.tsx`; a hand-built one on `expo-audio` in `apps/mobile/src/components/TrackCard.tsx` | Press play. The browser's own controls are a choice: a demonstration is the wrong place to find out that a hand-built scrubber misbehaves on the venue's browser. The phone app needed its own, and has one. |
@@ -46,7 +46,9 @@ is what fills the rest of the slot:
 1. **The studio.** Twenty families, six regions. Scroll them.
 2. **Upload the groove.** 18–23s. Narrate it as it lands: tempo and meter at
    ~10s, the groove fingerprint at ~13s, the naming attempt last.
-3. **Compose from that measurement.** About 16s when the free quota answers.
+3. **Compose from that measurement.** Claude writes the score and the
+   synthesizer plays it: a minute or two (time it at rehearsal). Say that the
+   tempo and meter it plays are exactly the measured ones.
 4. **Read the provenance line.** *Generated now* or *From the library*. Say
    which one it is, out loud, either way.
 5. **Create Music Video → Procedural.** About 30s for a 60-second song. Open
@@ -189,13 +191,12 @@ browser that published it — a signed token, not an account — and there is
 still no DELETE and no PATCH. The page says the essentials itself, in one line,
 on every view.
 
-### "What happens when the free generator refuses?"
+### "What happens when the generator cannot answer?"
 
-It refuses often, and silently — the free ZeroGPU allowance stops answering
-after roughly three calls and comes back later. Nothing crashes. The app falls
-back to a library of tracks generated earlier by the same model from the same
-kind of caption, and the result says **From the library** with the date it was
-really made.
+Claude is a paid remote service: no key, no credit, no network or a refusal
+each stop it. Nothing crashes. The app falls back to a library of tracks made
+earlier from the same kind of caption, and the result says **From the library**
+with the reason and the date it was really made.
 
 Point at that line. The claim being demonstrated is that the app composes music
 from a measured rhythm, and it is as true of those tracks as of a fresh one.
@@ -237,10 +238,10 @@ one when it is not sure.
 designed behaviour that announces itself on screen, so in each case the move is
 the same: point at the sentence the app already wrote, and read it.
 
-- **The result says "From the library".** *"That is the fallback. The free quota
-  has run out, which it does after about three calls. It tells you the date it
-  was really made, and it will not pretend otherwise."* Then carry on. Do not
-  apologise for it — it is the feature.
+- **The result says "From the library".** Read the reason line under it, then:
+  *"That is the fallback. It tells you why, and the date it was really made,
+  and it will not pretend otherwise."* Then carry on. Do not apologise for it —
+  it is the feature.
 - **The upload is refused as not ready.** The analyser is still warming and the
   page shows how far through. Say so and keep talking; it fixes itself.
 - **The upload is refused with a reason.** Too few beats to build a grid, a

@@ -298,18 +298,27 @@ async function checkMarket() {
     : warn('market', 'no listings — the shopfront opens empty', seed);
 }
 
+/**
+ * Claude composes every live song. Without a key nothing breaks — each song
+ * comes from the pre-made library and says why — but nothing new is made.
+ * The value is never printed: this output gets read over someone's shoulder.
+ */
+function checkClaude() {
+  const key = readEnv('ANTHROPIC_API_KEY') ?? readEnv('ANTHROPIC_AUTH_TOKEN');
+
+  return key === null
+    ? warn(
+        'Claude',
+        'ANTHROPIC_API_KEY not set — no new songs: every song comes from the pre-made library, and the Claude video is unavailable',
+        'Put ANTHROPIC_API_KEY=... in apps/web/.env.local (a key from platform.claude.com/settings/keys), then restart pnpm dev.',
+      )
+    : pass('Claude', `key set, from ${key.source} — composes songs and designs videos; paid per use`);
+}
+
+/** Only `pnpm prewarm` still generates with Hugging Face, to fill the library. */
 function checkToken() {
   const token = readEnv('HF_TOKEN');
-
-  // The value is never printed. It is a credential, and this output gets read
-  // over someone's shoulder by definition.
-  return token === null
-    ? warn(
-        'HF_TOKEN',
-        'not set — the anonymous ZeroGPU quota is small and stops answering after about three calls, silently',
-        'Put HF_TOKEN=... in apps/web/.env.local. See apps/web/.env.example.',
-      )
-    : pass('HF_TOKEN', `set, from ${token.source}`);
+  return pass('HF_TOKEN', token === null ? 'not set — only pnpm prewarm uses it' : `set, from ${token.source} — only pnpm prewarm uses it`);
 }
 
 /**
@@ -383,6 +392,7 @@ async function main() {
     webApp,
     checkCache(),
     market,
+    checkClaude(),
     checkToken(),
     checkAiVideo(),
     checkDemoMode(),

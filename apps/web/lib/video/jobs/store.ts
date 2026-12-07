@@ -23,7 +23,7 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 export const TERMINAL: ReadonlySet<JobStatus> = new Set(['completed', 'failed', 'cancelled']);
 
 export type SegmentStatus = 'pending' | 'submitted' | 'completed' | 'failed';
-export type Provider = 'ltx' | 'procedural';
+export type Provider = 'ltx' | 'procedural' | 'claude';
 export type Continuity = 'chained' | 'independent';
 
 export interface VideoJob {

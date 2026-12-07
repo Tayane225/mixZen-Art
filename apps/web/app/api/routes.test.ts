@@ -152,6 +152,53 @@ describe('creating a music video', () => {
     expect(response.status).toBe(409);
   });
 
+  it('says a Claude video is unavailable while no Anthropic key is set', async () => {
+    delete process.env['ANTHROPIC_API_KEY'];
+    const response = await estimate(
+      request('/api/songs/song-1/videos/estimate', OWNER, { provider: 'claude' }),
+      ctx('song-1'),
+    );
+    const body = (await response.json()) as { available: boolean; unavailableReason: string };
+    expect(body.available).toBe(false);
+    expect(body.unavailableReason).toContain('ANTHROPIC_API_KEY');
+  });
+
+  it('prices a Claude video at its ceiling, and starts it only once that is confirmed', async () => {
+    process.env['ANTHROPIC_API_KEY'] = 'test-key';
+    try {
+      const estimated = await estimate(
+        request('/api/songs/song-1/videos/estimate', OWNER, { provider: 'claude' }),
+        ctx('song-1'),
+      );
+      const body = (await estimated.json()) as { available: boolean; costUsd: number; model: string };
+      expect(body.available).toBe(true);
+      expect(body.model).toBe('claude-opus-5-5');
+      expect(body.costUsd).toBeGreaterThan(0);
+
+      const unconfirmed = await createVideo(
+        request('/api/songs/song-1/videos', OWNER, { provider: 'claude', idempotencyKey: 'claude-key-1' }),
+        ctx('song-1'),
+      );
+      expect(unconfirmed.status).toBe(409);
+
+      const started = await createVideo(
+        request('/api/songs/song-1/videos', OWNER, {
+          provider: 'claude',
+          idempotencyKey: 'claude-key-2',
+          confirmedCostUsd: body.costUsd,
+        }),
+        ctx('song-1'),
+      );
+      const { job } = (await started.json()) as { job: { kind: string; provider: string; provenanceLabel: string } };
+      expect(started.status).toBe(202);
+      expect(job.kind).toBe('ai');
+      expect(job.provider).toBe('claude');
+      expect(job.provenanceLabel).toContain('drawn by Claude');
+    } finally {
+      delete process.env['ANTHROPIC_API_KEY'];
+    }
+  });
+
   it('refuses a confirmation below the estimate', async () => {
     const response = await createVideo(
       request('/api/songs/song-1/videos', OWNER, { idempotencyKey: 'too-little-1', confirmedCostUsd: 0.01 }),

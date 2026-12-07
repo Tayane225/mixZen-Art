@@ -50,9 +50,11 @@ export interface JobView {
 }
 
 export function provenanceLabel(job: Pick<VideoJob, 'provider' | 'model'>): string {
-  return job.provider === 'ltx'
-    ? `AI-generated video (LTX ${job.model ?? 'audio-to-video'})`
-    : 'Procedural video (ffmpeg, no AI model)';
+  if (job.provider === 'ltx') return `AI-generated video (LTX ${job.model ?? 'audio-to-video'})`;
+  if (job.provider === 'claude') {
+    return `Scenes drawn by Claude (${job.model ?? 'Anthropic API'}) as vector art, animated to the beat by ffmpeg`;
+  }
+  return 'Procedural video (ffmpeg, no AI model)';
 }
 
 export function jobView(job: VideoJob): JobView {
@@ -61,7 +63,7 @@ export function jobView(job: VideoJob): JobView {
   return {
     id: job.id,
     songId: job.songId,
-    kind: job.provider === 'ltx' ? 'ai' : 'procedural',
+    kind: job.provider === 'procedural' ? 'procedural' : 'ai',
     provenanceLabel: provenanceLabel(job),
     provider: job.provider,
     model: job.model,

@@ -110,7 +110,11 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
               Your browser cannot play video.
             </video>
             <figcaption className="hint">
-              {listing.videoProvenance.kind === 'ai'
+              {listing.videoProvenance.provider === 'Claude'
+                ? `Music video whose scenes were drawn by Claude${
+                    listing.videoProvenance.model ? ` (${listing.videoProvenance.model})` : ''
+                  } on ${formatDate(listing.videoProvenance.createdAt)}, animated to the beat by ffmpeg.`
+                : listing.videoProvenance.kind === 'ai'
                 ? `AI-generated music video — made with ${listing.videoProvenance.provider}${
                     listing.videoProvenance.model ? ` ${listing.videoProvenance.model}` : ''
                   } on ${formatDate(listing.videoProvenance.createdAt)}.`

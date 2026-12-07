@@ -6,6 +6,8 @@
  * answered — never by pretending a cached track was generated on the spot.
  */
 
+import type { Meter } from '@repo/core/schemas.ts';
+
 /** Which layer produced the track. Always surfaced to the user. */
 export type Layer = 'live' | 'cache';
 
@@ -19,6 +21,9 @@ export interface GenerationRequest {
   durationSec: number;
   /** Taxonomy slug, used to match a cached track when live generation fails. */
   rhythmSlug: string;
+  /** The tempo and meter the song must keep (the composer plays exactly these). */
+  tempoBpm?: number;
+  meter?: Meter;
 }
 
 /**

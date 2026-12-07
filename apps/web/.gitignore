@@ -12,6 +12,10 @@
 # the repository, and a term of demonstrations would leave hundreds here.
 /public/video/
 
+# Songs composed by Claude and played by the app's synthesizer (WAV, up to
+# ~42 MB each). Per-machine output, like the music videos above.
+/public/generated/
+
 # public/cache/*.mp3 is deliberately NOT ignored. That library is the demo's
 # fallback for a venue with no usable network, and it has to survive a clone
 # onto a machine that cannot generate anything.

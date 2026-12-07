@@ -51,6 +51,10 @@ const config: NextConfig = {
   // is stated explicitly so a webpack fallback build does not silently fail.
   transpilePackages: ['@repo/core'],
 
+  // A native (.node) SVG rasterizer, used by the Claude video's scene designer:
+  // loaded with Node's own require, never bundled.
+  serverExternalPackages: ['@resvg/resvg-js'],
+
   async headers() {
     return [
       {

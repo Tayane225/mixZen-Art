@@ -38,7 +38,9 @@ pnpm rehearse
 ```
 
 Fills the fallback library and puts its tracks on the marketplace. It generates
-eight tracks at roughly 16 seconds each, then publishes them.
+eight tracks at roughly 16 seconds each with ACE-Step on Hugging Face (the
+library is the one part still made there; live songs are Claude's), then
+publishes them.
 
 The free ZeroGPU allowance usually gives out partway through, and the pre-warm
 stops after two failures in a row, so a partial run is normal rather than a
@@ -125,8 +127,10 @@ cache, so what it reports is the machine you actually have.
   that library is the entire fallback if the generator refuses.
 - **market** — empty means the shopfront opens with nothing on it. `pnpm
   seed-market` fixes it in seconds and needs no network.
-- **HF_TOKEN** — not set is a WARN, not a failure. Without one, generation uses
-  the anonymous quota, which is small.
+- **Claude** — a WARN when `ANTHROPIC_API_KEY` is not set: the app still runs,
+  but every song comes from the library and the Claude video is unavailable.
+  Claude composes every new song; it is paid per use.
+- **HF_TOKEN** — always a PASS: only `pnpm prewarm` uses it now.
 - **AI video** — always a PASS: it says whether `LTX_API_KEY` is set. Without
   it the studio shows AI video as unavailable and the procedural video works.
 - **demo mode** — always reported, and it says which way round the layers will
@@ -201,7 +205,7 @@ so, in demo mode as much as out of it.
 | Analyser warm-up | about 75 seconds, once |
 | Analysing a 60-second upload | 18 to 23 seconds |
 | Analysing a file rehearsed earlier | about 0.2 seconds, end to end |
-| Generating a 60-second song | about 16 seconds when the quota allows it |
+| Composing a song (Claude writes the score, the synthesizer plays it) | not yet timed with a real key; expect a minute or two, and time it at rehearsal |
 | Serving a song from the library | no generation wait; it is a file on disk |
 | Rendering a video of a 60-second song | about 30 seconds |
 
@@ -213,9 +217,10 @@ what to say when there is no repair and you fall back to the recording — is in
 
 - **An upload is refused as not ready** — the analyser is still warming. The
   status on the page shows how far through it is. Talk over it.
-- **Generation is slow, then the result says "From the library"** — the quota
-  is gone. Expected; see above. Set `MIXZEN_DEMO_MODE=1` and restart the web
-  app if you want the rest of the demonstration to skip the wait.
+- **The result says "From the library"** — read the line under it: it names
+  the reason (no key, an Anthropic error, no network). Set `MIXZEN_DEMO_MODE=1`
+  and restart the web app if you want the rest of the demonstration to skip
+  the wait.
 - **The marketplace is empty** — `pnpm seed-market`, then reload. No network
   needed.
 - **The video button does nothing useful** — check ffmpeg in the pre-flight.
