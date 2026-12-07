@@ -6,9 +6,8 @@
       "rhythmSlug": "amapiano",
       "language": "en",
       "caption": "amapiano, South African house style with a deep resonant log-drum bassline, wide shaker and hi-hat patterns, airy piano chords and a spacious laid-back groove, 114 bpm, English vocals",
-      "generatedAt": "2026-09-02T06:30:42.979Z",
-      "model": "ACE-Step",
-      "seed": 3363313784
+      "generatedAt": "2026-12-02T10:08:42.765Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/makossa-fr.mp3",
@@ -16,9 +15,8 @@
       "rhythmSlug": "makossa",
       "language": "fr",
       "caption": "makossa, Cameroonian dance groove with a driving four-on-the-floor pulse, popping slap bass, bright horn stabs and crisp offbeat guitar chanks, 115 bpm, French vocals",
-      "generatedAt": "2026-09-02T06:30:56.939Z",
-      "model": "ACE-Step",
-      "seed": 3581799133
+      "generatedAt": "2026-12-02T10:09:02.231Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/afrobeat-unknown.mp3",
@@ -26,9 +24,8 @@
       "rhythmSlug": "afrobeat",
       "language": "unknown",
       "caption": "afrobeat, Nigerian groove with a deep interlocking drum pattern, shekere and conga layers, tight horn sections and long hypnotic one-chord vamps, 113 bpm",
-      "generatedAt": "2026-09-02T06:31:12.500Z",
-      "model": "ACE-Step",
-      "seed": 4227243668
+      "generatedAt": "2026-12-02T10:09:26.965Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/gnawa-ar.mp3",
@@ -36,9 +33,8 @@
       "rhythmSlug": "gnawa",
       "language": "ar",
       "caption": "gnawa, Moroccan trance groove with a low booming guembri bass line, metallic qraqeb castanet triplets and a rolling compound six-eight swing, 110 bpm, 6/8, Arabic vocals",
-      "generatedAt": "2026-09-02T06:31:27.553Z",
-      "model": "ACE-Step",
-      "seed": 1590809260
+      "generatedAt": "2026-12-02T10:09:47.427Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/samba-pt.mp3",
@@ -46,9 +42,8 @@
       "rhythmSlug": "samba",
       "language": "pt",
       "caption": "samba, Brazilian two-beat groove with surdo bass drum on the second beat, rapid tamborim and pandeiro subdivisions and a dense agogo and cuica texture, 115 bpm, 2/4, Portuguese vocals",
-      "generatedAt": "2026-09-02T06:31:49.884Z",
-      "model": "ACE-Step",
-      "seed": 3363313784
+      "generatedAt": "2026-12-02T10:10:05.520Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/cumbia-es.mp3",
@@ -56,9 +51,8 @@
       "rhythmSlug": "cumbia",
       "language": "es",
       "caption": "cumbia, Colombian groove with a steady guacharaca scrape, accented offbeat bass, tumbadora patterns and a swaying mid-tempo lilt under accordion melodies, 100 bpm, Spanish vocals",
-      "generatedAt": "2026-09-02T06:32:04.732Z",
-      "model": "ACE-Step",
-      "seed": 3581799133
+      "generatedAt": "2026-12-02T10:10:39.170Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/bhangra-pa.mp3",
@@ -66,9 +60,8 @@
       "rhythmSlug": "bhangra",
       "language": "pa",
       "caption": "bhangra, Punjabi groove driven by the loud dhol chaal pattern, with booming bass strokes, ringing treble stick accents and a strong danceable four-beat pulse, 118 bpm, Punjabi vocals",
-      "generatedAt": "2026-09-02T06:32:20.053Z",
-      "model": "ACE-Step",
-      "seed": 4227243668
+      "generatedAt": "2026-12-02T10:10:57.423Z",
+      "model": "ACE-Step"
     },
     {
       "audioUrl": "/cache/hip-hop-en.mp3",
@@ -76,7 +69,7 @@
       "rhythmSlug": "hip-hop",
       "language": "en",
       "caption": "hip-hop / rap, Rap production with a heavy kick and backbeat snare, sparse syncopated hi-hats, sampled horn or piano loops and a prominent low bass line, 85 bpm, English vocals",
-      "generatedAt": "2026-12-01T16:12:59.914Z",
+      "generatedAt": "2026-12-02T10:11:22.372Z",
       "model": "ACE-Step"
     },
     {
@@ -85,7 +78,7 @@
       "rhythmSlug": "rnb",
       "language": "en",
       "caption": "r&b, Contemporary rhythm-and-blues with a slow syncopated kick, finger-snap or rimshot backbeat, warm electric piano, smooth bass and layered close-harmony vocals, 80 bpm, English vocals",
-      "generatedAt": "2026-12-01T16:13:09.754Z",
+      "generatedAt": "2026-12-02T10:11:39.676Z",
       "model": "ACE-Step"
     },
     {
@@ -94,7 +87,7 @@
       "rhythmSlug": "afrobeats",
       "language": "en",
       "caption": "afrobeats, Modern West African pop groove with a rolling kick and log-drum pattern, light shakers, bright guitar licks and catchy call-and-response vocals, 110 bpm, English vocals",
-      "generatedAt": "2026-12-01T16:13:24.367Z",
+      "generatedAt": "2026-12-02T10:11:58.061Z",
       "model": "ACE-Step"
     }
   ]

@@ -84,21 +84,387 @@ function transcodeToMp3(bytes: Buffer): Promise<Buffer> {
  * Chosen to cover every region in the taxonomy and several vocal languages,
  * because that spread is the claim the demonstration makes. Two instrumentals,
  * so an empty-lyrics request has something of its own to fall back to.
+ *
+ * Each sung entry carries a full verse/chorus/bridge rather than a couple of
+ * lines. That is not decoration: ACE-Step has to fill the requested duration,
+ * and when the lyric is shorter than the song it repeats those few lines with
+ * long instrumental gaps — which is exactly what a listener hears as a track
+ * that keeps stopping and starting. A complete lyric keeps the vocal moving for
+ * the whole minute. `prewarm` regenerates from this plan, so the fix survives
+ * the next run instead of living only in the committed files.
  */
 const PLAN: Array<{ slug: string; language: string; lyrics: string }> = [
-  { slug: 'amapiano', language: 'en', lyrics: '[verse]\nSlow light over the water\n[chorus]\nHold the line' },
-  { slug: 'makossa', language: 'fr', lyrics: '[verse]\nLa ville se réveille\n[chorus]\nDanse encore' },
+  {
+    slug: 'amapiano',
+    language: 'en',
+    lyrics: `[verse]
+Late light on the corner
+People moving slow
+Bass is in the pavement
+Telling us to go
+
+[chorus]
+Step into the evening
+Let the piano play
+Step into the evening
+We can stay till day
+
+[verse]
+Shakers in the distance
+Hi-hats in the air
+Every little heartbeat
+Finds a rhythm there
+
+[chorus]
+Step into the evening
+Let the piano play
+Step into the evening
+We can stay till day
+
+[bridge]
+Hold the groove together
+Keep it soft and low
+Hold the groove together
+Nowhere else to go`,
+  },
+  {
+    slug: 'makossa',
+    language: 'fr',
+    lyrics: `[verse]
+La ville se réveille
+Sous le ciel de Douala
+Les cuivres dans la rue
+Appellent tous les pas
+
+[chorus]
+Danse encore, danse encore
+Le makossa nous attend
+Danse encore, danse encore
+Jusqu'au petit matin
+
+[verse]
+La basse claque et roule
+Les guitares en arrière
+Les tambours de la fête
+Réveillent le quartier
+
+[chorus]
+Danse encore, danse encore
+Le makossa nous attend
+Danse encore, danse encore
+Jusqu'au petit matin
+
+[bridge]
+Laisse la nuit nous prendre
+Laisse le rythme aller
+Laisse la nuit nous prendre
+On va jamais s'arrêter`,
+  },
   { slug: 'afrobeat', language: 'unknown', lyrics: '' },
-  { slug: 'gnawa', language: 'ar', lyrics: '[verse]\nليل طويل\n[chorus]\nغني معي' },
-  { slug: 'samba', language: 'pt', lyrics: '[verse]\nO tempo passa devagar\n[chorus]\nVem dançar' },
-  { slug: 'cumbia', language: 'es', lyrics: '[verse]\nLa noche se hace larga\n[chorus]\nBaila conmigo' },
-  { slug: 'bhangra', language: 'pa', lyrics: '[verse]\nਰਾਤ ਦੀ ਰੌਸ਼ਨੀ\n[chorus]\nਨੱਚ ਲੈ' },
-  { slug: 'coupe-decale', language: 'fr', lyrics: '[verse]\nAbidjan se réveille\n[chorus]\nDanse encore' },
-  { slug: 'reggae-one-drop', language: 'en', lyrics: '[verse]\nSlow light over Kingston\n[chorus]\nHold the line' },
+  {
+    slug: 'gnawa',
+    language: 'ar',
+    lyrics: `[verse]
+ليل طويل في المدينة
+والناس في الدائرة
+صوت القرقابو يرتفع
+والأرض تدور مرة
+
+[chorus]
+غني معي، غني معي
+حتى يطلع الفجر
+غني معي، غني معي
+والقلب فيه صبر
+
+[verse]
+الكمبري يهز الأرض
+والنار في العيون
+كل خطوة في الرمل
+تفتح لي عيون
+
+[chorus]
+غني معي، غني معي
+حتى يطلع الفجر
+غني معي، غني معي
+والقلب فيه صبر
+
+[bridge]
+يا مولانا، يا مولانا
+خذني في الليل
+يا مولانا، يا مولانا
+حتى يزول الحيل`,
+  },
+  {
+    slug: 'samba',
+    language: 'pt',
+    lyrics: `[verse]
+O tempo passa devagar
+Na rua da cidade
+O surdo chama o povo
+Pra dançar de verdade
+
+[chorus]
+Vem dançar, vem dançar
+A noite é toda nossa
+Vem dançar, vem dançar
+Até o sol nascer
+
+[verse]
+O pandeiro vai batendo
+O tamborim responde
+A cuíca canta baixo
+E o samba não se esconde
+
+[chorus]
+Vem dançar, vem dançar
+A noite é toda nossa
+Vem dançar, vem dançar
+Até o sol nascer
+
+[bridge]
+Deixa a tristeza longe
+Deixa o corpo levar
+Deixa a tristeza longe
+Que o samba vai ficar`,
+  },
+  {
+    slug: 'cumbia',
+    language: 'es',
+    lyrics: `[verse]
+La noche se hace larga
+En la orilla del río
+La guacharaca suena
+Y se mueve el gentío
+
+[chorus]
+Baila conmigo, baila
+Que la cumbia te llama
+Baila conmigo, baila
+Hasta que salga el alba
+
+[verse]
+El acordeón despierta
+Y la tambora responde
+La ciudad se ilumina
+Cuando el ritmo se esconde
+
+[chorus]
+Baila conmigo, baila
+Que la cumbia te llama
+Baila conmigo, baila
+Hasta que salga el alba
+
+[bridge]
+Déjame ver tu sombra
+Déjame oír tu voz
+Déjame ver tu sombra
+Bailando los dos`,
+  },
+  {
+    slug: 'bhangra',
+    language: 'pa',
+    lyrics: `[verse]
+ਰਾਤ ਦੀ ਰੌਸ਼ਨੀ ਵਿੱਚ
+ਢੋਲ ਵੱਜਦਾ ਏ
+ਪੈਰਾਂ ਵਿੱਚ ਧਮਕ
+ਸਭ ਨੂੰ ਨੱਚਦਾ ਏ
+
+[chorus]
+ਨੱਚ ਲੈ, ਨੱਚ ਲੈ
+ਢੋਲ ਦੀ ਤਾਲ ਤੇ
+ਨੱਚ ਲੈ, ਨੱਚ ਲੈ
+ਅੱਜ ਦੀ ਰਾਤ ਤੇ
+
+[verse]
+ਖੇਤਾਂ ਦੀ ਮਿੱਟੀ
+ਹਵਾ ਵਿੱਚ ਉੱਡਦੀ
+ਮੇਰੀ ਪੰਜਾਬੀ ਧੁਨ
+ਦਿਲ ਵਿੱਚ ਵੱਜਦੀ
+
+[chorus]
+ਨੱਚ ਲੈ, ਨੱਚ ਲੈ
+ਢੋਲ ਦੀ ਤਾਲ ਤੇ
+ਨੱਚ ਲੈ, ਨੱਚ ਲੈ
+ਅੱਜ ਦੀ ਰਾਤ ਤੇ
+
+[bridge]
+ਹੱਥ ਉੱਪਰ ਕਰ ਲੈ
+ਸ਼ੇਰ ਵਾਂਗੂੰ ਗਰਜ
+ਹੱਥ ਉੱਪਰ ਕਰ ਲੈ
+ਦਿਲ ਦੀ ਧੁਨ ਨੂੰ ਸੁਣ`,
+  },
+  {
+    slug: 'coupe-decale',
+    language: 'fr',
+    lyrics: `[verse]
+Abidjan se réveille
+Les enceintes dans la rue
+Le rythme nous appelle
+Et les pas sont perdus
+
+[chorus]
+Bouge encore, bouge encore
+Le coupé-décalé
+Bouge encore, bouge encore
+On va jamais s'arrêter
+
+[verse]
+Les pieds sur le bitume
+Les mains vers le ciel
+La ville est une fête
+Le son est éternel
+
+[chorus]
+Bouge encore, bouge encore
+Le coupé-décalé
+Bouge encore, bouge encore
+On va jamais s'arrêter
+
+[bridge]
+Laisse le rythme prendre
+Laisse ton corps bouger
+Laisse le rythme prendre
+On va jamais s'arrêter`,
+  },
+  {
+    slug: 'reggae-one-drop',
+    language: 'en',
+    lyrics: `[verse]
+Slow light over Kingston
+Smoke upon the hill
+Bass line in the valley
+Everything is still
+
+[chorus]
+Hold the line, hold the line
+Let the rhythm run
+Hold the line, hold the line
+Until the morning comes
+
+[verse]
+Guitar in the corner
+Drums against the wall
+Every little heartbeat
+Answers to the call
+
+[chorus]
+Hold the line, hold the line
+Let the rhythm run
+Hold the line, hold the line
+Until the morning comes
+
+[bridge]
+One drop, one drop
+Falling like the rain
+One drop, one drop
+Wash away the pain`,
+  },
   { slug: 'rachenitsa', language: 'unknown', lyrics: '' },
-  { slug: 'hip-hop', language: 'en', lyrics: '[verse]\nCity lights on the wet asphalt\n[chorus]\nKeep moving' },
-  { slug: 'rnb', language: 'en', lyrics: '[verse]\nThe room is almost morning\n[chorus]\nStay a little longer' },
-  { slug: 'afrobeats', language: 'en', lyrics: '[verse]\nSun on the crowded street\n[chorus]\nMove with me' },
+  {
+    slug: 'hip-hop',
+    language: 'en',
+    lyrics: `[verse]
+City lights on wet asphalt
+Engines in the rain
+Every corner got a story
+Every story got a chain
+
+[chorus]
+Keep moving, keep moving
+Don't look back tonight
+Keep moving, keep moving
+Until the morning light
+
+[verse]
+Concrete under sneakers
+Static in the air
+Paper dreams and neon
+Everywhere and nowhere
+
+[chorus]
+Keep moving, keep moving
+Don't look back tonight
+Keep moving, keep moving
+Until the morning light
+
+[bridge]
+One step, then another
+One breath at a time
+One step, then another
+Write your own rhyme`,
+  },
+  {
+    slug: 'rnb',
+    language: 'en',
+    lyrics: `[verse]
+The room is almost morning
+The candles burning low
+Your voice is on the pillow
+Nowhere else to go
+
+[chorus]
+Stay a little longer
+Stay until the light
+Stay a little longer
+Hold me through the night
+
+[verse]
+The city's almost waking
+The rain is almost gone
+I hear your heartbeat talking
+Telling me hold on
+
+[chorus]
+Stay a little longer
+Stay until the light
+Stay a little longer
+Hold me through the night
+
+[bridge]
+Don't say a word
+Don't make a sound
+Don't say a word
+Just stay around`,
+  },
+  {
+    slug: 'afrobeats',
+    language: 'en',
+    lyrics: `[verse]
+Sun on the crowded street
+Salt air and moving feet
+Lagos light on the water
+Calling every son and daughter
+
+[chorus]
+Move with me, move with me
+When the drum talk, move with me
+Move with me, move with me
+Let the night set you free
+
+[verse]
+Log drums under the sky
+Shakers keep the rhythm high
+Guitar licks like morning rain
+Wash away the yesterday pain
+
+[chorus]
+Move with me, move with me
+When the drum talk, move with me
+Move with me, move with me
+Let the night set you free
+
+[bridge]
+Hold the line, don't let go
+Feel the bass in your soul
+Hold the line, don't let go
+Let the rhythm take control
+
+[chorus]
+Move with me, move with me
+When the drum talk, move with me
+Move with me, move with me
+Let the night set you free`,
+  },
 ];
 
 function toRequest(slug: string, language: string, lyrics: string): GenerationRequest {
@@ -171,6 +537,20 @@ async function main() {
     }
 
     const request = toRequest(entry.slug, entry.language, entry.lyrics);
+
+    // The failure this guards against is quiet: a two-line lyric still renders,
+    // but the model repeats it with long gaps and the track sounds like it keeps
+    // stopping. Warn rather than block — a deliberately sparse lyric is allowed.
+    const sungLines = entry.lyrics
+      .split('\n')
+      .filter((line) => line.trim().length > 0 && !/^\[.+\]$/.test(line.trim())).length;
+    if (entry.language !== 'unknown' && sungLines < 8) {
+      console.warn(
+        `\n  warning: ${entry.slug} has only ${sungLines} lyric lines; ` +
+          `the model will repeat them to fill ${DURATION_SEC}s.`,
+      );
+    }
+
     process.stdout.write(`${entry.slug} (${entry.language}) … `);
 
     // Each track gets a generous budget per backend: this runs unattended,

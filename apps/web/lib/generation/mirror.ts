@@ -24,12 +24,14 @@ export const MIRROR_SPACE = 'https://reubencf-kiku-ace-step.hf.space';
 const ENDPOINT = '/gradio_api/call/generate';
 
 /**
- * The Space defaults to 60 steps and rendered a minute of audio in nine
- * seconds; 40 keeps the same conditioning with room for a slower queue. Steps
- * are ACE-Step's denoising steps, not a quality ladder — 8 is enough for the
- * model to be recognisable, and 60 is its own default.
+ * The Space's own default, and the one that measured best.
+ *
+ * A 40-step render saved a couple of seconds but measured duller above 2 kHz.
+ * Sixty steps kept the most energy up there and, with guidance 15, the lowest
+ * crest factor of the settings tried — the closest match to a commercial
+ * afrobeats reference, for two seconds more work.
  */
-export const DEFAULT_QUALITY_STEPS = 40;
+export const DEFAULT_QUALITY_STEPS = 60;
 
 /** Both Spaces share this; it is the pipeline's recommended guidance scale. */
 export const DEFAULT_GUIDANCE = 15;

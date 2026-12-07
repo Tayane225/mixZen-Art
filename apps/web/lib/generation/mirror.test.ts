@@ -50,9 +50,14 @@ describe('the mirror payload', () => {
     ]);
   });
 
-  it('defaults to the settings that rendered a minute of audio in nine seconds', () => {
+  it('defaults to the settings that measured closest to the reference mix', () => {
     const payload = buildPayload(REQUEST);
 
+    // 60 steps and guidance 15 are the Space's own defaults. Measured against a
+    // commercial afrobeats reference, that pair held the most energy above
+    // 2 kHz and the lowest crest factor; 40 steps sounded duller.
+    expect(payload[3]).toBe(60);
+    expect(payload[4]).toBe(15);
     expect(payload[3]).toBe(DEFAULT_QUALITY_STEPS);
     expect(payload[4]).toBe(DEFAULT_GUIDANCE);
   });
